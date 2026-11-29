@@ -6,10 +6,11 @@ import crypto from 'node:crypto';
 import AdmZip from 'adm-zip';
 import { HostedApp } from '../models/HostedApp.js';
 import { ApiError } from '../middleware/error.js';
-import { appDir, TMP_DIR } from '../config/paths.js';
+import { appDir, liveContentDir, TMP_DIR } from '../config/paths.js';
 import { slugify, withRandomSuffix } from '../utils/slug.js';
 import { safeExtractZip, ZipExtractionError } from '../utils/zip.js';
 import { logActivity, emailOf } from '../services/activity.js';
+import { externalUrlSchema } from './appsController.js';
 
 async function uniqueSlug(name: string): Promise<string> {
   const base = slugify(name);
@@ -27,7 +28,7 @@ export async function exportBackup(_req: Request, res: Response): Promise<void> 
   const zip = new AdmZip();
 
   const manifestApps = apps.map((app) => {
-    const dir = appDir(app.id);
+    const dir = liveContentDir(app);
     if (fs.existsSync(dir)) zip.addLocalFolder(dir, `apps/${app.slug}`);
     return {
       name: app.name,
@@ -35,6 +36,7 @@ export async function exportBackup(_req: Request, res: Response): Promise<void> 
       slug: app.slug,
       entryFile: app.entryFile,
       category: app.category,
+      ...(app.isExternalLink ? { externalUrl: app.externalUrl } : {}),
       openCount: app.openCount,
       createdAt: app.createdAt,
     };
@@ -63,6 +65,7 @@ interface ManifestApp {
   slug?: unknown;
   entryFile?: unknown;
   category?: unknown;
+  externalUrl?: unknown;
   openCount?: unknown;
 }
 
@@ -98,20 +101,26 @@ export async function importBackup(req: Request, res: Response): Promise<void> {
     for (const a of manifest.apps) {
       if (typeof a.name !== 'string' || typeof a.slug !== 'string') continue;
       const srcDir = path.join(tmp, 'apps', a.slug);
+      const link = externalUrlSchema.optional().safeParse(a.externalUrl);
+      if (!link.success) continue;
 
       const app = new HostedApp({
         name: a.name.slice(0, 120),
         description: typeof a.description === 'string' ? a.description.slice(0, 2000) : '',
         category: typeof a.category === 'string' ? a.category.slice(0, 40) : null,
+        externalUrl: link.data ?? null,
+        isExternalLink: link.data !== undefined,
         slug: await uniqueSlug(a.name),
         entryFile: typeof a.entryFile === 'string' ? a.entryFile : 'index.html',
         owner: req.user!.sub,
         openCount: typeof a.openCount === 'number' && a.openCount >= 0 ? a.openCount : 0,
       });
 
-      const destDir = appDir(app.id);
-      await fsp.mkdir(destDir, { recursive: true });
-      if (fs.existsSync(srcDir)) await fsp.cp(srcDir, destDir, { recursive: true });
+      if (!app.isExternalLink) {
+        const destDir = appDir(app.id);
+        await fsp.mkdir(destDir, { recursive: true });
+        if (fs.existsSync(srcDir)) await fsp.cp(srcDir, destDir, { recursive: true });
+      }
       await app.save();
       restored++;
     }

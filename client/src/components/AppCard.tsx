@@ -18,42 +18,40 @@ export function AppCard({ app, onDelete, onToggleFavorite }: AppCardProps) {
   const navigate = useNavigate();
   const isAdmin = user?.role === 'admin';
 
-  const open = () => window.open(app.url, '_blank', 'noopener,noreferrer');
-
   return (
     <div className="card group flex flex-col overflow-hidden transition-transform duration-200 hover:-translate-y-1 hover:shadow-soft">
-      <button
-        type="button"
-        onClick={open}
-        className="relative block aspect-video w-full overflow-hidden bg-sand-100 dark:bg-sand-800"
-        aria-label={`Open ${app.name}`}
-      >
-        <img
-          src={app.previewUrl}
-          alt=""
-          loading="lazy"
-          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-        />
-        <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition group-hover:bg-black/30 group-hover:opacity-100">
-          <span className="flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1.5 text-sm font-medium text-sand-900">
-            <ExternalIcon className="h-4 w-4" /> {t('card.open')}
+      <div className="relative aspect-video overflow-hidden bg-sand-100 dark:bg-sand-800">
+        <a
+          href={app.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block h-full w-full"
+          aria-label={`${t('card.open')} ${app.name}`}
+        >
+          <img
+            src={app.previewUrl}
+            alt=""
+            loading="lazy"
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+          />
+          <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition group-hover:bg-black/30 group-hover:opacity-100">
+            <span className="flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1.5 text-sm font-medium text-sand-900">
+              <ExternalIcon className="h-4 w-4" /> {t('card.open')}
+            </span>
           </span>
-        </span>
 
-        {/* Category badge */}
-        {app.category && (
-          <span className="absolute left-2 top-2 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
-            {app.category}
-          </span>
-        )}
+          {/* Category badge */}
+          {app.category && (
+            <span className="absolute left-2 top-2 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
+              {app.category}
+            </span>
+          )}
+        </a>
 
         {/* Favorite toggle */}
         <button
           type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleFavorite(app);
-          }}
+          onClick={() => onToggleFavorite(app)}
           className={`absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full backdrop-blur-sm transition-colors ${
             app.isFavorite
               ? 'bg-white/90 text-amber-500'
@@ -65,7 +63,7 @@ export function AppCard({ app, onDelete, onToggleFavorite }: AppCardProps) {
         >
           <StarIcon className="h-4 w-4" fill={app.isFavorite ? 'currentColor' : 'none'} />
         </button>
-      </button>
+      </div>
 
       <div className="flex flex-1 flex-col p-4">
         <div className="flex items-start justify-between gap-2">
@@ -85,15 +83,17 @@ export function AppCard({ app, onDelete, onToggleFavorite }: AppCardProps) {
           <span className="text-xs text-sand-400">{formatDate(app.createdAt)}</span>
           {isAdmin && (
             <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => navigate(`/apps/${app.id}/database`)}
-                className="btn-ghost !px-2 !py-1"
-                title={t('db.title')}
-                aria-label={`${t('db.title')} — ${app.name}`}
-              >
-                <DatabaseIcon className="h-4 w-4" />
-              </button>
+              {!app.isExternalLink && (
+                <button
+                  type="button"
+                  onClick={() => navigate(`/apps/${app.id}/database`)}
+                  className="btn-ghost !px-2 !py-1"
+                  title={t('db.title')}
+                  aria-label={`${t('db.title')} — ${app.name}`}
+                >
+                  <DatabaseIcon className="h-4 w-4" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => navigate(`/apps/${app.id}/edit`)}

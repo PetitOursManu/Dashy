@@ -258,6 +258,7 @@ export function AppEditPage() {
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('');
   const [entryFile, setEntryFile] = useState('');
+  const [externalUrl, setExternalUrl] = useState('');
   const [preview, setPreview] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -275,6 +276,7 @@ export function AppEditPage() {
         setDescription(app.description);
         setCategory(app.category ?? '');
         setEntryFile(app.entryFile);
+        setExternalUrl(app.isExternalLink ? app.url : '');
       } catch (err) {
         setError(err instanceof ApiError ? err.message : 'Could not load this app.');
       } finally {
@@ -291,19 +293,19 @@ export function AppEditPage() {
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    if (!id) return;
+    if (!id || !app) return;
     setError(null);
     setSaved(false);
     setSaving(true);
     try {
-      const { app } = await appsApi.update(id, {
+      const { app: updated } = await appsApi.update(id, {
         name,
         description,
         category: category.trim(),
-        entryFile,
+        ...(app.isExternalLink ? { externalUrl } : { entryFile }),
         preview,
       });
-      setApp(app);
+      setApp(updated);
       setPreview(null);
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       setPreviewUrl(null);
@@ -395,18 +397,33 @@ export function AppEditPage() {
           />
         </div>
 
-        <div>
-          <label className="label" htmlFor="entry">
-            {t('edit.entryFile')}
-          </label>
-          <input
-            id="entry"
-            className="input font-mono text-sm"
-            value={entryFile}
-            onChange={(e) => setEntryFile(e.target.value)}
-          />
-          <p className="mt-1 text-xs text-sand-400">{t('edit.entryHint', { url: app.url })}</p>
-        </div>
+        {app.isExternalLink ? (
+          <div>
+            <label className="label" htmlFor="external-url">{t('link.url')}</label>
+            <input
+              id="external-url"
+              className="input"
+              type="url"
+              value={externalUrl}
+              onChange={(e) => setExternalUrl(e.target.value)}
+              maxLength={2048}
+              required
+            />
+          </div>
+        ) : (
+          <div>
+            <label className="label" htmlFor="entry">
+              {t('edit.entryFile')}
+            </label>
+            <input
+              id="entry"
+              className="input font-mono text-sm"
+              value={entryFile}
+              onChange={(e) => setEntryFile(e.target.value)}
+            />
+            <p className="mt-1 text-xs text-sand-400">{t('edit.entryHint', { url: app.url })}</p>
+          </div>
+        )}
 
         <div>
           <label className="label">{t('edit.preview')}</label>
@@ -454,9 +471,15 @@ export function AppEditPage() {
         </div>
       </form>
 
-      <VersionsSection app={app} onUpdated={setApp} />
-
-      <ShareSection app={app} onUpdated={setApp} />
+      {!app.isExternalLink && (
+        <>
+          <VersionsSection app={app} onUpdated={(updated) => {
+            setApp(updated);
+            setEntryFile(updated.entryFile);
+          }} />
+          <ShareSection app={app} onUpdated={setApp} />
+        </>
+      )}
 
       <ConfirmDialog
         open={confirmDelete}

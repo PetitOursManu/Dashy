@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test tests/smoke.test.ts",
     "test:e2e": "node --import tsx --test tests/e2e.test.ts",
+    "test:publication": "node --import tsx --test tests/publication.test.ts",
     "test:mobile": "node --import tsx --test tests/mobile.test.ts",
     "test:sso": "node --import tsx --test tests/sso.test.ts",
     "test:drivers": "node --import tsx --test tests/dbDrivers.test.ts",

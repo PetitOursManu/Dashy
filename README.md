@@ -207,6 +207,34 @@ Put these in `.env` as `JWT_SECRET` and `ENCRYPTION_KEY`.
 
 ---
 
+## Isolated mini-app publication
+
+Set `APP_CONTENT_ORIGIN=https://apps.example-content.net` to enable previews and
+serve imported mini-apps outside the portal. Use a dedicated DNS domain that
+does not share the portal's final two hostname labels. Point
+`*.apps.example-content.net` at your reverse proxy, install a matching wildcard
+TLS certificate, and forward those hosts to the Dashy service with the
+original `Host` header. Keep `APP_ORIGIN` set to the portal's actual origin.
+
+From **My tools → Import a mini-app**, prepare a preview, open it in a separate
+tab, and publish the prepared files. Previews are private to the administrator
+who uploaded them and expire after 15 minutes. A restart discards active
+previews. The portal address and public share URL stay stable. Each published
+mini-app opens on its own host, where private access is checked on every file.
+Reopen the app from the portal when the 15-minute content session expires.
+Treat handoff query strings as credentials and omit query strings from access
+logs on the wildcard hosts.
+
+Without `APP_CONTENT_ORIGIN`, direct import and the legacy portal paths remain
+available for trusted content. This feature covers the HTML and ZIP imports
+from **My tools**. Store-managed content follows the Store's serving settings.
+
+Administrators can assign tools to local accounts through **Management →
+Groups**. Group access is additive to individual access and is applied to
+the web catalog, the mobile catalog and hosted files. Accounts linked to
+Kosmy Board use their individual grants. Team members can send a tool or
+access request from **My requests**.
+
 ## Local development
 
 Runs the API and the Vite dev server separately (the dev server proxies `/api`

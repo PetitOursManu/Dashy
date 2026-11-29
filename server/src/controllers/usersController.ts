@@ -3,6 +3,7 @@ import argon2 from 'argon2';
 import mongoose, { type Types } from 'mongoose';
 import { z } from 'zod';
 import { User } from '../models/User.js';
+import { ToolGroup } from '../models/ToolGroup.js';
 import { HostedApp } from '../models/HostedApp.js';
 import { OpenEvent } from '../models/OpenEvent.js';
 import { ChatAlert } from '../models/ChatAlert.js';
@@ -236,6 +237,7 @@ export async function deleteUser(req: Request, res: Response): Promise<void> {
 
   const email = user.email;
   await user.deleteOne();
+  await ToolGroup.updateMany({ members: user._id }, { $pull: { members: user._id } });
   logActivity('user.deleted', await emailOf(req.user!.sub), `deleted user ${email}`);
   res.json({ ok: true });
 }

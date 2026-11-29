@@ -11,6 +11,7 @@ export interface IAppVersion {
   vid: string;
   entryFile: string;
   createdAt: Date;
+  legacy?: boolean;
 }
 
 export interface IHostedApp {
@@ -23,6 +24,7 @@ export interface IHostedApp {
   // When set, the card links to this URL instead of the locally hosted files
   // (used by Store installs: tile / deploy result / static app).
   externalUrl: string | null;
+  isExternalLink: boolean;
   owner: Types.ObjectId;
   openCount: number;
   lastOpenedAt: Date | null;
@@ -30,6 +32,8 @@ export interface IHostedApp {
   share: IShare;
   // Snapshotted previous versions (newest first) that can be rolled back to.
   versions: IAppVersion[];
+  activeVersion: string | null;
+  contentRevision: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -63,6 +67,7 @@ const hostedAppSchema = new Schema<IHostedApp>(
 
     // External / Store-served URL (null for normally hosted apps).
     externalUrl: { type: String, default: null },
+    isExternalLink: { type: Boolean, default: false },
 
     // Owner (the admin who imported the app).
     owner: { type: Schema.Types.ObjectId, ref: 'User', required: true },
@@ -78,6 +83,8 @@ const hostedAppSchema = new Schema<IHostedApp>(
     },
 
     // Previous content snapshots (for rollback).
+    activeVersion: { type: String, default: null },
+    contentRevision: { type: Number, default: 0 },
     versions: {
       type: [
         new Schema<IAppVersion>(
@@ -85,6 +92,7 @@ const hostedAppSchema = new Schema<IHostedApp>(
             vid: { type: String, required: true },
             entryFile: { type: String, required: true },
             createdAt: { type: Date, default: Date.now },
+            legacy: Boolean,
           },
           { _id: false },
         ),
@@ -102,6 +110,8 @@ hostedAppSchema.set('toJSON', {
   transform(_doc, ret) {
     const r = ret as unknown as Record<string, unknown>;
     delete r._id;
+    delete r.activeVersion;
+    delete r.contentRevision;
     if (r.share && typeof r.share === 'object') {
       delete (r.share as Record<string, unknown>).passwordHash;
     }

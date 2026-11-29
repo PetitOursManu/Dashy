@@ -82,3 +82,9 @@ export function appDir(appId: string): string {
 export function versionDir(appId: string, vid: string): string {
   return path.join(VERSIONS_DIR, appId, vid);
 }
+
+/** Older imports serve from apps/<id>, versioned content from versions/<id>/<vid>. */
+export function liveContentDir(app: { _id: { toString(): string }; activeVersion?: string | null }): string {
+  const id = app._id.toString();
+  return app.activeVersion ? versionDir(id, app.activeVersion) : appDir(id);
+}

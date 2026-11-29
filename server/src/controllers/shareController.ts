@@ -11,6 +11,8 @@ import { recordOpen } from '../services/opens.js';
 import { resolveWithinApp } from '../utils/appServe.js';
 import { signShareUnlock, verifyShareUnlock } from '../utils/jwt.js';
 import { serializeApp } from './appsController.js';
+import { liveContentDir } from '../config/paths.js';
+import { contentHost, contentOrigin, contentUrl } from '../utils/contentOrigin.js';
 
 export const shareSchema = z.object({
   // Empty string = no password.
@@ -25,6 +27,7 @@ export const shareSchema = z.object({
 export async function createShare(req: Request, res: Response): Promise<void> {
   const app = await HostedApp.findById(req.params.id);
   if (!app) throw new ApiError(404, 'App not found');
+  if (app.isExternalLink) throw new ApiError(400, 'Only hosted content can be shared through Dashy');
 
   const { password, expiresInDays } = req.body as z.infer<typeof shareSchema>;
 
@@ -57,6 +60,21 @@ function isExpired(app: HostedAppDoc): boolean {
   return Boolean(app.share?.expiresAt && app.share.expiresAt.getTime() < Date.now());
 }
 
+function isolateShare(req: Request, res: Response, app: HostedAppDoc, token: string): boolean {
+  const host = contentHost(req);
+  if (host !== undefined) {
+    if (host !== app.id || app.externalUrl) throw new ApiError(404, 'Share not found');
+    return false;
+  }
+  const origin = !app.externalUrl && contentOrigin(app.id);
+  if (!origin) return false;
+  const prefix = `/share/${encodeURIComponent(token)}`;
+  const url = req.method === 'POST' ? new URL(prefix, origin) : contentUrl(origin, `${prefix}/`, req.params[0] ?? '');
+  res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  res.redirect(307, url.toString());
+  return true;
+}
+
 /** Minimal self-contained password gate page (no app account needed). */
 function passwordPage(token: string, error: boolean): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -85,6 +103,7 @@ export async function unlockShare(req: Request, res: Response): Promise<void> {
   const token = req.params.token;
   const app = await HostedApp.findOne({ 'share.token': token });
   if (!app || !app.share?.token || isExpired(app)) throw new ApiError(404, 'Share not found');
+  if (isolateShare(req, res, app, token)) return;
   if (!app.share.passwordHash) {
     res.redirect(`/share/${token}/`);
     return;
@@ -112,6 +131,7 @@ export async function serveShare(req: Request, res: Response): Promise<void> {
   const app = await HostedApp.findOne({ 'share.token': token });
   if (!app || !app.share?.token) throw new ApiError(404, 'Share not found');
   if (isExpired(app)) throw new ApiError(410, 'This share link has expired');
+  if (isolateShare(req, res, app, token)) return;
 
   // Password gate.
   if (app.share.passwordHash) {
@@ -124,11 +144,17 @@ export async function serveShare(req: Request, res: Response): Promise<void> {
 
   let requested = (req.params[0] ?? '').trim();
   const isEntryOpen = requested === '';
+  const origin = contentHost(req) && contentOrigin(app.id);
+  if (origin && isEntryOpen && app.entryFile.includes('/')) {
+    recordOpen(app._id, null);
+    res.redirect(302, contentUrl(origin, `/share/${encodeURIComponent(token)}/`, app.entryFile).toString());
+    return;
+  }
   if (requested === '' || requested.endsWith('/')) {
     requested = path.posix.join(requested, app.entryFile || 'index.html');
   }
 
-  const target = resolveWithinApp(app.id, requested);
+  const target = resolveWithinApp(liveContentDir(app), requested);
   if (!target) throw new ApiError(400, 'Invalid path');
   if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
     throw new ApiError(404, 'File not found');

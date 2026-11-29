@@ -14,6 +14,7 @@ import authRoutes from './routes/auth.js';
 import appsRoutes from './routes/apps.js';
 import databaseRoutes from './routes/database.js';
 import usersRoutes from './routes/users.js';
+import groupsRoutes from './routes/groups.js';
 import statsRoutes from './routes/stats.js';
 import adminRoutes from './routes/admin.js';
 import chatRoutes from './routes/chat.js';
@@ -23,6 +24,9 @@ import storeRoutes from './routes/store.js';
 import storeStaticRoutes, { storeSubdomain } from './routes/storeStatic.js';
 import hostedRoutes from './routes/hosted.js';
 import shareRoutes from './routes/share.js';
+import contentRoutes from './routes/content.js';
+import { contentHost } from './utils/contentOrigin.js';
+import { COOKIE_NAME } from './utils/jwt.js';
 import mobileRoutes from './routes/mobile.js';
 import ssoRoutes from './routes/sso.js';
 import kosmyBoardRoutes from './routes/kosmyBoard.js';
@@ -59,6 +63,28 @@ export function createApp(): Express {
     }),
   );
 
+  app.use(cookieParser());
+  if (env.APP_CONTENT_ORIGIN) {
+    const formParser = express.urlencoded({ extended: false, limit: '64kb' });
+    app.use((req, res, next) => {
+      const host = contentHost(req);
+      if (host === undefined) return next();
+      if (host === null) return res.sendStatus(404);
+      formParser(req, res, (err?: unknown) => {
+        if (err) return next(err);
+        contentRoutes(req, res, next);
+      });
+    });
+    app.use('/api', (req, res, next) => {
+      const origin = req.get('origin');
+      if (req.cookies[COOKIE_NAME] && origin && origin !== new URL(env.APP_ORIGIN).origin &&
+          !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+        return res.status(403).json({ error: 'Cross-origin changes are forbidden' });
+      }
+      next();
+    });
+  }
+
   // "Admin in Kosmy Board": server-to-server calls from the Board with its own
   // short-lived Bearer token. Mounted before CORS, cookies, the body parsers
   // and the API rate limiter, none of which apply (see routes/kosmyBoardAdmin.ts).
@@ -77,7 +103,6 @@ export function createApp(): Express {
     return strictCors(req, res, next);
   });
 
-  app.use(cookieParser());
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 
@@ -126,6 +151,7 @@ export function createApp(): Express {
   app.use('/api/apps/:appId/database', databaseRoutes);
   app.use('/api/apps', appsRoutes);
   app.use('/api/users', usersRoutes);
+  app.use('/api/groups', groupsRoutes);
   app.use('/api/stats', statsRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/chat', chatRoutes);

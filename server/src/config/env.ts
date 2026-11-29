@@ -18,6 +18,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   APP_ORIGIN: z.string().url().default('http://localhost:3000'),
+  APP_CONTENT_ORIGIN: z.preprocess((value) => value === '' ? undefined : value, z.string().url().optional()),
 
   MONGO_URI: z.string().min(1, 'MONGO_URI is required'),
 
@@ -41,6 +42,25 @@ const envSchema = z.object({
   SSO_SHARED_SECRET: z.string().min(32).optional(),
   // Comma-separated allow-list of exact callback URLs permitted as redirect_uri.
   SSO_ALLOWED_REDIRECTS: z.string().optional(),
+}).superRefine((config, ctx) => {
+  if (!config.APP_CONTENT_ORIGIN) return;
+  const content = new URL(config.APP_CONTENT_ORIGIN);
+  const portal = new URL(config.APP_ORIGIN);
+  const hostname = content.hostname;
+  if (
+    (content.protocol !== 'https:' && (config.NODE_ENV === 'production' || content.protocol !== 'http:')) ||
+    content.origin !== config.APP_CONTENT_ORIGIN.replace(/\/$/, '') ||
+    !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*$/.test(hostname) ||
+    hostname.split('.').some((label) => label.length > 63) ||
+    hostname.length > 228 ||
+    portal.hostname.split('.').slice(-2).join('.') === hostname.split('.').slice(-2).join('.')
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['APP_CONTENT_ORIGIN'],
+      message: 'Use a dedicated wildcard DNS base on a different site, with HTTPS in production',
+    });
+  }
 });
 
 const parsed = envSchema.safeParse(process.env);

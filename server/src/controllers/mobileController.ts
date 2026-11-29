@@ -11,6 +11,7 @@ import { StoreInstalledApp } from '../models/StoreInstalledApp.js';
 import { ApiError } from '../middleware/error.js';
 import { serializeApp } from './appsController.js';
 import { chatAvailability } from './chatController.js';
+import { accessibleAppsFilter } from '../services/access.js';
 
 /** Path (relative to the base URL) of a user's avatar, or null if none. */
 function avatarUrlFor(userId: string, hasAvatar: boolean): string | null {
@@ -67,10 +68,7 @@ export async function sync(req: Request, res: Response): Promise<void> {
   const favorites = new Set(me.favorites.map(String));
   const isStaff = req.user!.role === 'admin' || req.user!.role === 'subadmin';
 
-  // Staff see every app; regular/temporary users only the ones assigned to them.
-  const apps = isStaff
-    ? await HostedApp.find().sort({ createdAt: -1 })
-    : await HostedApp.find({ _id: { $in: me.allowedApps } }).sort({ createdAt: -1 });
+  const apps = await HostedApp.find(await accessibleAppsFilter(me)).sort({ createdAt: -1 });
 
   const [notifications, requests, chatAvailable] = await Promise.all([
     Notification.find({ user: me._id, readAt: null }).sort({ createdAt: 1 }),

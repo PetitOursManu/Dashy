@@ -31,15 +31,16 @@ const NAV_GROUPS: { titleKey: string; items: NavItem[] }[] = [
     titleKey: 'nav.mainMenu',
     items: [
       { to: '/', labelKey: 'nav.dashboard', icon: GridIcon, end: true },
-      { to: '/database', labelKey: 'nav.database', icon: DatabaseIcon, adminOnly: true },
-      { to: '/store', labelKey: 'nav.store', icon: StoreIcon, adminOnly: true },
     ],
   },
   {
     titleKey: 'nav.management',
     items: [
       { to: '/users', labelKey: 'nav.users', icon: UsersIcon, staffOnly: true },
+      { to: '/groups', labelKey: 'groups.title', icon: UsersIcon, adminOnly: true },
       { to: '/requests', labelKey: 'nav.requests', icon: InboxIcon, staffOnly: true },
+      { to: '/database', labelKey: 'nav.database', icon: DatabaseIcon, adminOnly: true },
+      { to: '/store', labelKey: 'nav.store', icon: StoreIcon, adminOnly: true },
     ],
   },
   {
@@ -106,6 +107,7 @@ const TITLE_KEYS: Record<string, string> = {
   '/database': 'nav.database',
   '/store': 'nav.store',
   '/users': 'nav.users',
+  '/groups': 'groups.title',
   '/requests': 'nav.requests',
   '/security': 'nav.security',
   '/settings': 'nav.settings',

@@ -53,6 +53,10 @@ export async function resolveSessionUser(req: Request): Promise<JwtPayload> {
     throw new ApiError(401, 'Two-factor authentication not completed');
   }
 
+  return validateSessionUser(payload);
+}
+
+export async function validateSessionUser(payload: JwtPayload): Promise<JwtPayload> {
   const user = await User.findById(payload.sub).select('tokenVersion role expiresAt disabled');
   // Treat a missing version as 0 so tokens issued before this field existed
   // (and freshly seeded users) remain valid.
@@ -66,7 +70,7 @@ export async function resolveSessionUser(req: Request): Promise<JwtPayload> {
   }
 
   // Access withdrawn from Kosmy Board: every session stops at once (web,
-  // mobile Bearer tokens, SSO for hosted apps).
+  // mobile Bearer tokens, and the isolated hosted-app session).
   if (user.disabled === true) {
     throw new ApiError(401, 'This account has been disabled');
   }

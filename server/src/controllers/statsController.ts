@@ -3,7 +3,7 @@ import { HostedApp } from '../models/HostedApp.js';
 import { User } from '../models/User.js';
 import { OpenEvent } from '../models/OpenEvent.js';
 import { Activity } from '../models/Activity.js';
-import { appDir } from '../config/paths.js';
+import { liveContentDir } from '../config/paths.js';
 import { dirSize } from '../utils/dirSize.js';
 
 const MONTH_LABELS = [
@@ -63,9 +63,9 @@ export async function recentActivity(_req: Request, res: Response): Promise<void
 
 /** On-disk storage used by each app. */
 export async function storage(_req: Request, res: Response): Promise<void> {
-  const apps = await HostedApp.find().select('name');
+  const apps = await HostedApp.find().select('name activeVersion');
   const sizes = await Promise.all(
-    apps.map(async (a) => ({ id: a.id, name: a.name, size: await dirSize(appDir(a.id)) })),
+    apps.map(async (a) => ({ id: a.id, name: a.name, size: await dirSize(liveContentDir(a)) })),
   );
   sizes.sort((a, b) => b.size - a.size);
   res.json({

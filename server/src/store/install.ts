@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { HostedApp } from '../models/HostedApp.js';
 import { User } from '../models/User.js';
+import { ToolGroup } from '../models/ToolGroup.js';
 import { OpenEvent } from '../models/OpenEvent.js';
 import {
   StoreInstalledApp,
@@ -354,6 +355,7 @@ export async function uninstall(installed: StoreInstalledAppDoc): Promise<void> 
         { $or: [{ allowedApps: app._id }, { favorites: app._id }] },
         { $pull: { allowedApps: app._id, favorites: app._id } },
       );
+      await ToolGroup.updateMany({ apps: app._id }, { $pull: { apps: app._id } });
       await OpenEvent.deleteMany({ app: app._id });
     }
   }

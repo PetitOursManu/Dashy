@@ -1,39 +1,53 @@
 import type { Request, Response } from 'express';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
-import { HostedApp } from '../models/HostedApp.js';
+import { HostedApp, type HostedAppDoc, type IAppVersion } from '../models/HostedApp.js';
 import { User } from '../models/User.js';
 import { OpenEvent } from '../models/OpenEvent.js';
 import { ApiError } from '../middleware/error.js';
-import { assertCanAccessApp } from '../services/access.js';
+import { accessibleAppsFilter, assertCanAccessApp } from '../services/access.js';
+import { ToolGroup } from '../models/ToolGroup.js';
 import { logActivity, emailOf } from '../services/activity.js';
 import {
   placeContent,
-  snapshotCurrent,
-  restoreVersion,
   removeVersion,
   removeAllVersions,
 } from '../services/appContent.js';
-import { appDir, PREVIEWS_DIR } from '../config/paths.js';
+import { appDir, liveContentDir, versionDir, PREVIEWS_DIR } from '../config/paths.js';
 import { slugify, withRandomSuffix } from '../utils/slug.js';
-import { safeExtractZip, findEntryFile, ZipExtractionError } from '../utils/zip.js';
+import { resolveWithinApp } from '../utils/appServe.js';
+import { isHttpUrl } from '../utils/urlGuard.js';
+import { env } from '../config/env.js';
+import { contentOrigin, signContentAccess } from '../utils/contentOrigin.js';
+import { createDraft, discardDraft, getDraft, publishDraft } from '../services/appDrafts.js';
 
 // ----------------------------- validation schemas -----------------------------
 
 export const importMetaSchema = z.object({
-  name: z.string().min(1).max(120).trim(),
+  name: z.string().trim().min(1).max(120),
   description: z.string().max(2000).trim().optional().default(''),
   category: z.string().max(40).trim().optional(),
 });
+const stagedImportSchema = importMetaSchema.extend({ draftId: z.string().regex(/^[a-f0-9]{24}$/).optional() });
+
+export const externalUrlSchema = z.string().trim().max(2048).refine((value) => {
+  if (!/^https?:\/\//i.test(value) || !isHttpUrl(value)) return false;
+  const url = new URL(value);
+  return !url.username && !url.password;
+}, 'Enter an HTTP or HTTPS URL without credentials.');
+
+const createLinkSchema = importMetaSchema.extend({ externalUrl: externalUrlSchema });
 
 export const updateAppSchema = z.object({
-  name: z.string().min(1).max(120).trim().optional(),
+  name: z.string().trim().min(1).max(120).optional(),
   description: z.string().max(2000).trim().optional(),
   entryFile: z.string().min(1).max(255).optional(),
   // Empty string clears the category.
   category: z.string().max(40).trim().optional(),
+  externalUrl: externalUrlSchema.optional(),
 });
 
 type ImportFiles = {
@@ -107,17 +121,12 @@ function placeholderSvg(name: string): string {
 // --------------------------------- handlers ----------------------------------
 
 export async function listApps(req: Request, res: Response): Promise<void> {
-  const me = await User.findById(req.user!.sub).select('allowedApps favorites');
-  const favorites = new Set((me?.favorites ?? []).map(String));
+  const me = await User.findById(req.user!.sub).select('role kosmySub allowedApps favorites');
+  if (!me) throw new ApiError(401, 'Authentication required');
+  const favorites = new Set(me.favorites.map(String));
+  const apps = await HostedApp.find(await accessibleAppsFilter(me)).sort({ createdAt: -1 });
 
-  // Staff (admin + semi-admin) see every app; regular/temporary users only the
-  // ones assigned to them.
-  const isStaff = req.user!.role === 'admin' || req.user!.role === 'subadmin';
-  const apps = isStaff
-    ? await HostedApp.find().sort({ createdAt: -1 })
-    : await HostedApp.find({ _id: { $in: me?.allowedApps ?? [] } }).sort({ createdAt: -1 });
-
-  res.json({ apps: apps.map((a) => serializeApp(a, favorites)) });
+  res.json({ apps: apps.map((a) => serializeApp(a, favorites)), canPreview: Boolean(env.APP_CONTENT_ORIGIN) });
 }
 
 export async function getApp(req: Request, res: Response): Promise<void> {
@@ -147,57 +156,80 @@ export async function toggleFavorite(req: Request, res: Response): Promise<void>
   res.json({ id, isFavorite: !has });
 }
 
+export async function createLink(req: Request, res: Response): Promise<void> {
+  const meta = createLinkSchema.parse(req.body);
+  const app = await HostedApp.create({
+    ...meta,
+    category: meta.category || null,
+    slug: await uniqueSlug(meta.name),
+    isExternalLink: true,
+    owner: req.user!.sub,
+  });
+  logActivity('app.imported', await emailOf(req.user!.sub), `added link "${app.name}"`);
+  res.status(201).json({ app: serializeApp(app) });
+}
+
+export async function previewDraft(req: Request, res: Response): Promise<void> {
+  const file = req.file;
+  if (!file) throw new ApiError(400, 'A .html file or .zip archive is required');
+  try {
+    if (!env.APP_CONTENT_ORIGIN) throw new ApiError(409, 'A content origin is required for previews');
+    const draft = await createDraft(req.user!.sub, file);
+    res.status(201).json({ draftId: draft.id, url: `/api/apps/drafts/${draft.id}/open` });
+  } finally {
+    await fsp.rm(file.path, { force: true }).catch(() => {});
+  }
+}
+
+export async function deleteDraft(req: Request, res: Response): Promise<void> {
+  await discardDraft(req.params.id, req.user!.sub);
+  res.json({ ok: true });
+}
+
+export function reopenDraft(req: Request, res: Response): void {
+  const draft = getDraft(req.params.id, req.user!.sub);
+  const origin = contentOrigin(draft.id);
+  if (!origin) throw new ApiError(404, 'Preview unavailable');
+  const url = new URL('/', origin);
+  url.searchParams.set('__dashy_open', signContentAccess(draft.id, 'preview', req.user!));
+  res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  res.redirect(303, url.toString());
+}
+
 export async function importApp(req: Request, res: Response): Promise<void> {
-  const meta = importMetaSchema.parse(req.body);
   const files = req.files as ImportFiles | undefined;
   const contentFile = files?.content?.[0];
   const previewFile = files?.preview?.[0];
 
-  if (!contentFile) {
-    throw new ApiError(400, 'A .html file or .zip archive is required');
-  }
-
-  const slug = await uniqueSlug(meta.name);
   // Build the document first so we have a stable id for the directory name.
   const app = new HostedApp({
-    name: meta.name,
-    description: meta.description,
-    category: meta.category || null,
-    slug,
     owner: req.user!.sub,
     previewImage: previewFile ? path.basename(previewFile.filename) : null,
   });
 
-  const targetDir = appDir(app.id);
-  const ext = path.extname(contentFile.originalname).toLowerCase();
-
   try {
-    fs.mkdirSync(targetDir, { recursive: true });
-
-    if (ext === '.zip') {
-      const extracted = safeExtractZip(contentFile.path, targetDir);
-      const entry = findEntryFile(extracted);
-      if (!entry) {
-        throw new ApiError(422, 'No HTML entry file (index.html) found in the archive');
-      }
-      app.entryFile = entry;
+    const meta = stagedImportSchema.parse(req.body);
+    app.name = meta.name;
+    app.description = meta.description;
+    app.category = meta.category || null;
+    app.slug = await uniqueSlug(meta.name);
+    if (meta.draftId && !contentFile) {
+      await publishDraft(meta.draftId, req.user!.sub, async (draft) => {
+        await fsp.cp(draft.dir, appDir(app.id), { recursive: true });
+        app.entryFile = draft.entryFile;
+        await app.save();
+      });
+    } else if (contentFile && !meta.draftId) {
+      app.entryFile = await placeContent(contentFile, appDir(app.id));
+      await app.save();
     } else {
-      // Standalone HTML → store as index.html.
-      await fsp.copyFile(contentFile.path, path.join(targetDir, 'index.html'));
-      app.entryFile = 'index.html';
+      throw new ApiError(400, 'Supply one content file or one preview');
     }
-
-    await app.save();
   } catch (err) {
-    // Roll back any partial filesystem/document state.
     await removeAppFiles({ id: app.id, previewImage: app.previewImage });
-    if (err instanceof ZipExtractionError) {
-      throw new ApiError(422, err.message);
-    }
     throw err;
   } finally {
-    // Always clean up the temp upload.
-    await fsp.rm(contentFile.path, { force: true }).catch(() => {});
+    if (contentFile) await fsp.rm(contentFile.path, { force: true }).catch(() => {});
   }
 
   logActivity('app.imported', await emailOf(req.user!.sub), `imported "${app.name}"`);
@@ -205,23 +237,35 @@ export async function importApp(req: Request, res: Response): Promise<void> {
 }
 
 export async function updateApp(req: Request, res: Response): Promise<void> {
+  try {
+    await saveAppMetadata(req, res);
+  } catch (err) {
+    if (req.file) await fsp.rm(req.file.path, { force: true }).catch(() => {});
+    throw err;
+  }
+}
+
+async function saveAppMetadata(req: Request, res: Response): Promise<void> {
   const app = await HostedApp.findById(req.params.id);
   if (!app) throw new ApiError(404, 'App not found');
 
   const updates = updateAppSchema.parse(req.body);
 
-  // Validate entryFile actually exists inside the app directory.
-  if (updates.entryFile) {
+  if (updates.externalUrl !== undefined) {
+    if (!app.isExternalLink) throw new ApiError(400, 'Only external links have an editable URL');
+    app.externalUrl = updates.externalUrl;
+  }
+
+  if (updates.entryFile && updates.entryFile !== app.entryFile) {
     const safeName = updates.entryFile.replace(/\\/g, '/');
-    if (safeName.includes('..') || path.isAbsolute(safeName)) {
-      throw new ApiError(400, 'Invalid entry file path');
-    }
-    const target = path.resolve(appDir(app.id), safeName);
-    const rel = path.relative(appDir(app.id), target);
-    if (rel.startsWith('..') || !fs.existsSync(target)) {
+    const target = resolveWithinApp(liveContentDir(app), safeName);
+    const stat = target && await fsp.stat(target).catch(() => null);
+    if (!stat || !stat.isFile() || path.isAbsolute(safeName)) {
       throw new ApiError(400, 'Entry file does not exist in this app');
     }
     app.entryFile = safeName;
+    app.$where = { contentRevision: revisionFilter(app) };
+    app.contentRevision += 1;
   }
 
   if (updates.name !== undefined) app.name = updates.name;
@@ -230,71 +274,92 @@ export async function updateApp(req: Request, res: Response): Promise<void> {
 
   // Optional preview replacement (multipart single 'preview' file).
   const previewFile = req.file;
+  const old = app.previewImage;
   if (previewFile) {
-    const old = app.previewImage;
     app.previewImage = path.basename(previewFile.filename);
-    if (old) {
-      await fsp.rm(path.join(PREVIEWS_DIR, path.basename(old)), { force: true }).catch(() => {});
-    }
   }
 
   await app.save();
+  if (previewFile && old) {
+    await fsp.rm(path.join(PREVIEWS_DIR, path.basename(old)), { force: true }).catch(() => {});
+  }
   res.json({ app: serializeApp(app) });
 }
 
 const MAX_VERSIONS = 10;
 
-/** Replace an app's content (keeping its URL/stats), snapshotting the old version. */
+function revisionFilter(app: HostedAppDoc) {
+  return app.contentRevision || { $in: [0, null] };
+}
+
+/** Publish complete files by switching the directory and entry file together. */
+async function activateVersion(app: HostedAppDoc, target: IAppVersion): Promise<HostedAppDoc> {
+  const current: IAppVersion = {
+    vid: app.activeVersion ?? crypto.randomUUID(),
+    entryFile: app.entryFile,
+    createdAt: new Date(),
+    legacy: !app.activeVersion,
+  };
+  const versions = [current, ...app.versions.filter((v) => v.vid !== target.vid)];
+  const updated = await HostedApp.findOneAndUpdate(
+    { _id: app._id, contentRevision: revisionFilter(app) },
+    {
+      $set: {
+        entryFile: target.entryFile,
+        activeVersion: target.legacy ? null : target.vid,
+        versions: versions.slice(0, MAX_VERSIONS),
+      },
+      $inc: { contentRevision: 1 },
+    },
+    { new: true },
+  );
+  if (!updated) throw new ApiError(409, 'The app changed while publishing. Please try again.');
+  for (const old of versions.slice(MAX_VERSIONS)) {
+    if (old.legacy) await fsp.rm(appDir(app.id), { recursive: true, force: true }).catch(() => {});
+    else await removeVersion(app.id, old.vid);
+  }
+  return updated;
+}
+
 export async function updateContent(req: Request, res: Response): Promise<void> {
-  const app = await HostedApp.findById(req.params.id);
-  if (!app) throw new ApiError(404, 'App not found');
   const contentFile = req.file;
   if (!contentFile) throw new ApiError(400, 'A .html file or .zip archive is required');
 
+  let updated: HostedAppDoc;
   try {
-    const snapshot = await snapshotCurrent(app.id, app.entryFile);
+    const app = await HostedApp.findById(req.params.id);
+    if (!app) throw new ApiError(404, 'App not found');
+    if (app.isExternalLink) throw new ApiError(400, 'External links do not host files');
+
+    const vid = crypto.randomUUID();
     try {
-      const entry = await placeContent(contentFile, appDir(app.id));
-      app.versions.unshift(snapshot);
-      app.entryFile = entry;
-      while (app.versions.length > MAX_VERSIONS) {
-        const old = app.versions.pop();
-        if (old) await removeVersion(app.id, old.vid);
-      }
-      await app.save();
+      const entryFile = await placeContent(contentFile, versionDir(app.id, vid));
+      updated = await activateVersion(app, { vid, entryFile, createdAt: new Date() });
     } catch (err) {
-      // Keep the app serving its previous content if the new upload is invalid.
-      await restoreVersion(app.id, snapshot.vid).catch(() => {});
+      await removeVersion(app.id, vid);
       throw err;
     }
   } finally {
     await fsp.rm(contentFile.path, { force: true }).catch(() => {});
   }
 
-  logActivity('app.updated', await emailOf(req.user!.sub), `updated "${app.name}"`);
-  res.json({ app: serializeApp(app) });
+  logActivity('app.updated', await emailOf(req.user!.sub), `updated "${updated.name}"`);
+  res.json({ app: serializeApp(updated) });
 }
 
-/** Roll an app back to a snapshotted version (snapshotting the current one first). */
 export async function rollbackVersion(req: Request, res: Response): Promise<void> {
   const app = await HostedApp.findById(req.params.id);
   if (!app) throw new ApiError(404, 'App not found');
   const target = app.versions.find((v) => v.vid === req.params.vid);
   if (!target) throw new ApiError(404, 'Version not found');
+  const dir = target.legacy ? appDir(app.id) : versionDir(app.id, target.vid);
+  const entry = resolveWithinApp(dir, target.entryFile);
+  const stat = entry && await fsp.stat(entry).catch(() => null);
+  if (!stat || !stat.isFile()) throw new ApiError(404, 'Version files not found');
 
-  const snapshot = await snapshotCurrent(app.id, app.entryFile);
-  await restoreVersion(app.id, target.vid);
-  app.versions = app.versions.filter((v) => v.vid !== target.vid);
-  app.versions.unshift(snapshot);
-  app.entryFile = target.entryFile;
-  while (app.versions.length > MAX_VERSIONS) {
-    const old = app.versions.pop();
-    if (old) await removeVersion(app.id, old.vid);
-  }
-  await app.save();
-
+  const updated = await activateVersion(app, target);
   logActivity('app.updated', await emailOf(req.user!.sub), `rolled back "${app.name}"`);
-  res.json({ app: serializeApp(app) });
+  res.json({ app: serializeApp(updated) });
 }
 
 export async function deleteApp(req: Request, res: Response): Promise<void> {
@@ -310,6 +375,7 @@ export async function deleteApp(req: Request, res: Response): Promise<void> {
     { $or: [{ allowedApps: app._id }, { favorites: app._id }] },
     { $pull: { allowedApps: app._id, favorites: app._id } },
   );
+  await ToolGroup.updateMany({ apps: app._id }, { $pull: { apps: app._id } });
   await OpenEvent.deleteMany({ app: app._id });
 
   logActivity('app.deleted', await emailOf(req.user!.sub), `deleted "${name}"`);

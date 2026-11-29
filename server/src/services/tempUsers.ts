@@ -4,6 +4,7 @@ import { Notification } from '../models/Notification.js';
 import { ProjectRequest } from '../models/ProjectRequest.js';
 import { ChatAlert } from '../models/ChatAlert.js';
 import { Session } from '../models/Session.js';
+import { ToolGroup } from '../models/ToolGroup.js';
 
 /**
  * Delete temporary accounts whose lifetime has elapsed, plus the rows that
@@ -25,6 +26,7 @@ export async function purgeExpiredTempUsers(): Promise<number> {
     ProjectRequest.deleteMany({ user: { $in: ids } }),
     ChatAlert.deleteMany({ user: { $in: ids } }),
     Session.deleteMany({ user: { $in: ids } }),
+    ToolGroup.updateMany({ members: { $in: ids } }, { $pull: { members: { $in: ids } } }),
   ]);
   return ids.length;
 }

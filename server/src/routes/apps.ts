@@ -13,6 +13,7 @@ const router = Router();
 router.use(requireAuth);
 
 router.get('/', asyncHandler(apps.listApps));
+router.get('/drafts/:id/open', requireAdmin, apps.reopenDraft);
 router.get('/:id', asyncHandler(apps.getApp));
 router.get('/:id/preview', asyncHandler(apps.getPreview));
 
@@ -21,6 +22,9 @@ router.post('/:id/favorite', asyncHandler(apps.toggleFavorite));
 
 // Mutations are admin-only.
 router.post('/', requireAdmin, uploadLimiter, importUpload, asyncHandler(apps.importApp));
+router.post('/links', requireAdmin, asyncHandler(apps.createLink));
+router.post('/drafts', requireAdmin, uploadLimiter, contentUpload, asyncHandler(apps.previewDraft));
+router.delete('/drafts/:id', requireAdmin, asyncHandler(apps.deleteDraft));
 router.patch('/:id', requireAdmin, previewUpload, asyncHandler(apps.updateApp));
 router.delete('/:id', requireAdmin, asyncHandler(apps.deleteApp));
 

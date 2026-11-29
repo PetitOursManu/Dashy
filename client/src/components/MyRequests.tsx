@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { requestsApi } from '../api/requests';
 import { useI18n } from '../context/LanguageContext';
 import { useFormat } from '../hooks/useFormat';
 import type { ProjectRequest, ProjectRequestStatus } from '../types';
 import { InboxIcon } from './Icons';
 import { TileDecor } from './TileDecor';
+import { Modal } from './Modal';
 
 const STATUS_STYLES: Record<ProjectRequestStatus, string> = {
   pending: 'bg-sand-200 text-sand-600 dark:bg-sand-800 dark:text-sand-300',
@@ -17,6 +18,10 @@ export function MyRequests() {
   const { t } = useI18n();
   const { relativeTime } = useFormat();
   const [requests, setRequests] = useState<ProjectRequest[]>([]);
+  const [open, setOpen] = useState(false);
+  const [message, setMessage] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
 
   const load = useCallback(() => {
     requestsApi
@@ -31,6 +36,24 @@ export function MyRequests() {
     return () => window.removeEventListener('dashy:requests-changed', load);
   }, [load]);
 
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const text = message.trim();
+    if (!text) return;
+    setSending(true);
+    setError('');
+    try {
+      const { request } = await requestsApi.create('idea', text);
+      setRequests((current) => [request, ...current].slice(0, 50));
+      setOpen(false);
+      setMessage('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('groups.requestError'));
+    } finally {
+      setSending(false);
+    }
+  }
+
   const statusLabel = (s: ProjectRequestStatus) =>
     s === 'resolved'
       ? t('req.statusResolved')
@@ -41,12 +64,15 @@ export function MyRequests() {
   return (
     <div className="card relative flex flex-col overflow-hidden p-5">
       <TileDecor variant="waves" />
-      <h3 className="relative mb-3 flex items-center gap-2 font-semibold">
-        <span className="text-ember-500">
-          <InboxIcon className="h-5 w-5" />
-        </span>
-        {t('myreq.title')}
-      </h3>
+      <div className="relative mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 font-semibold">
+          <InboxIcon className="h-5 w-5 text-ember-500" />
+          {t('myreq.title')}
+        </h3>
+        <button type="button" className="btn-secondary" onClick={() => { setError(''); setOpen(true); }}>
+          {t('groups.request')}
+        </button>
+      </div>
       {requests.length === 0 ? (
         <p className="py-6 text-center text-sm text-sand-400">{t('myreq.empty')}</p>
       ) : (
@@ -69,6 +95,19 @@ export function MyRequests() {
           ))}
         </ul>
       )}
+      <Modal open={open} title={t('groups.request')} onClose={() => !sending && setOpen(false)}>
+        <form onSubmit={submit} className="space-y-4">
+          <label className="block">
+            <span className="label">{t('groups.requestPrompt')}</span>
+            <textarea className="input min-h-28" maxLength={2000} required value={message} onChange={(e) => setMessage(e.target.value)} />
+          </label>
+          {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn-secondary" disabled={sending} onClick={() => setOpen(false)}>{t('common.cancel')}</button>
+            <button type="submit" className="btn-primary" disabled={sending || !message.trim()}>{t('groups.send')}</button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

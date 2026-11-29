@@ -1437,6 +1437,57 @@ test('admin can revoke access and the app disappears for the user', async () => 
 
 // ---------------------------- roles: subadmin & temp -------------------------
 
+test('external links share the catalog and app access rules with hosted apps', async () => {
+  const metadata = { name: 'Team handbook', category: 'Support' };
+  for (const externalUrl of ['javascript:alert(1)', '/relative', 'https://user:pass@example.test/']) {
+    assert.equal((await api('POST', '/api/apps/links', { ...metadata, externalUrl })).status, 400);
+  }
+
+  const created = await api('POST', '/api/apps/links', {
+    ...metadata,
+    externalUrl: 'https://handbook.example.test/start',
+  });
+  assert.equal(created.status, 201);
+  const { app: link } = await created.json();
+  assert.equal(link.isExternalLink, true);
+  assert.equal(link.category, 'Support');
+  assert.equal(link.url, 'https://handbook.example.test/start');
+  assert.equal((await api('POST', `/api/apps/${link.id}/share`, {})).status, 400);
+
+  const form = new FormData();
+  form.set('externalUrl', 'http://handbook.internal/updated');
+  const edited = await fetch(`${baseUrl}/api/apps/${link.id}`, {
+    method: 'PATCH',
+    headers: { Cookie: cookieHeader() },
+    body: form,
+  });
+  assert.equal(edited.status, 200);
+  const { app: updated } = await edited.json();
+  assert.equal(updated.id, link.id);
+  assert.equal(updated.url, 'http://handbook.internal/updated');
+
+  assert.equal((await api('PATCH', `/api/users/${bobId}`, { allowedApps: [appId, link.id] })).status, 200);
+  await api('POST', '/api/auth/logout');
+  cookies.clear();
+  assert.equal((await api('POST', '/api/auth/login', { email: BOB_EMAIL, password: BOB_PASSWORD })).status, 200);
+  assert.equal((await api('POST', '/api/apps/links', { ...metadata, externalUrl: link.url })).status, 403);
+  assert.equal((await api('POST', `/api/apps/${link.id}/favorite`)).status, 200);
+  const { apps } = await (await api('GET', '/api/apps')).json();
+  assert.deepEqual(apps.map((app: { id: string }) => app.id).sort(), [appId, link.id].sort());
+  assert.equal(apps.find((app: { id: string }) => app.id === link.id).isFavorite, true);
+  assert.equal((await api('GET', `/hosted/${slug}/`)).status, 200);
+
+  await api('POST', '/api/auth/logout');
+  cookies.clear();
+  assert.equal((await api('POST', '/api/auth/login', { email: ADMIN_EMAIL, password: ADMIN_PASSWORD })).status, 200);
+  const backup = await api('GET', '/api/admin/backup');
+  const zip = new AdmZip(Buffer.from(await backup.arrayBuffer()));
+  const manifest = JSON.parse(zip.readAsText('manifest.json'));
+  assert.equal(manifest.apps.find((app: { name: string }) => app.name === link.name).externalUrl, updated.url);
+  assert.equal((await api('DELETE', `/api/apps/${link.id}`)).status, 200);
+  assert.equal((await api('PATCH', `/api/users/${bobId}`, { allowedApps: [] })).status, 200);
+});
+
 test('roles: a semi-admin can moderate but has no admin powers', async () => {
   await api('POST', '/api/auth/logout');
   cookies.clear();

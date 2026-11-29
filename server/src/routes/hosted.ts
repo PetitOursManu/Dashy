@@ -8,6 +8,8 @@ import { ApiError } from '../middleware/error.js';
 import { assertCanAccessApp } from '../services/access.js';
 import { recordOpen } from '../services/opens.js';
 import { resolveWithinApp } from '../utils/appServe.js';
+import { liveContentDir } from '../config/paths.js';
+import { contentOrigin, contentUrl, signContentAccess } from '../utils/contentOrigin.js';
 
 const router = Router();
 
@@ -23,6 +25,15 @@ async function serve(req: Request, res: Response): Promise<void> {
   // Only admins and users this app is shared with may open it.
   await assertCanAccessApp(req.user!, app._id);
 
+  const isolated = !app.externalUrl && contentOrigin(app.id);
+  if (isolated) {
+    const url = contentUrl(isolated, '/', req.params[0] ?? '', new URL(req.originalUrl, isolated).search);
+    url.searchParams.set('__dashy_open', signContentAccess(app.id, 'open', req.user!));
+    res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+    res.redirect(303, url.toString());
+    return;
+  }
+
   let requested = (req.params[0] ?? '').trim();
   // An empty path is a fresh "open" of the app root (not a sub-asset request).
   const isEntryOpen = requested === '';
@@ -30,7 +41,7 @@ async function serve(req: Request, res: Response): Promise<void> {
     requested = path.posix.join(requested, app.entryFile || 'index.html');
   }
 
-  const target = resolveWithinApp(app.id, requested);
+  const target = resolveWithinApp(liveContentDir(app), requested);
   if (!target) throw new ApiError(400, 'Invalid path');
 
   if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
@@ -47,7 +58,11 @@ async function serve(req: Request, res: Response): Promise<void> {
 // Ensure a trailing slash on the bare slug so relative asset URLs resolve.
 router.get('/:slug', (req, res, next) => {
   if (!req.originalUrl.endsWith('/')) {
-    res.redirect(301, req.originalUrl + '/');
+    const queryAt = req.originalUrl.indexOf('?');
+    const pathname = queryAt === -1 ? req.originalUrl : req.originalUrl.slice(0, queryAt);
+    const query = queryAt === -1 ? '' : req.originalUrl.slice(queryAt);
+    if (pathname.endsWith('/')) return next();
+    res.redirect(301, pathname + '/' + query);
     return;
   }
   next();

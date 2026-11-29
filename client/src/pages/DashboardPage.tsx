@@ -17,6 +17,7 @@ import { NotesTile } from '../components/NotesTile';
 import { MyRequests } from '../components/MyRequests';
 import { Loader } from '../components/Spinner';
 import {
+  ExternalIcon,
   LayersIcon,
   PlusIcon,
   SearchIcon,
@@ -59,7 +60,8 @@ export function DashboardPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [importOpen, setImportOpen] = useState(false);
+  const [createMode, setCreateMode] = useState<'file' | 'link' | null>(null);
+  const [canPreview, setCanPreview] = useState(false);
   const [toDelete, setToDelete] = useState<HostedApp | null>(null);
 
   const [search, setSearch] = useState('');
@@ -69,12 +71,13 @@ export function DashboardPage() {
   useEffect(() => {
     (async () => {
       try {
-        const { apps } = await appsApi.list();
-        setApps(apps);
-        if (isAdmin) {
-          const { users } = await usersApi.list();
-          setUsers(users);
-        }
+        const [catalog, team] = await Promise.all([
+          appsApi.list(),
+          isAdmin ? usersApi.list().catch(() => null) : null,
+        ]);
+        setApps(catalog.apps);
+        setCanPreview(catalog.canPreview ?? false);
+        if (team) setUsers(team.users);
       } catch (err) {
         setError(err instanceof ApiError ? err.message : 'Could not load the dashboard.');
       } finally {
@@ -85,7 +88,10 @@ export function DashboardPage() {
 
   const onImported = (app: HostedApp) => {
     setApps((prev) => [app, ...prev]);
-    setImportOpen(false);
+    setCreateMode(null);
+    setSearch('');
+    setCategory(null);
+    setFavoritesOnly(false);
   };
 
   const confirmDelete = async () => {
@@ -182,35 +188,22 @@ export function DashboardPage() {
       <UserNotifications />
       {user?.role === 'temp' && <TempCountdown expiresAt={user.expiresAt} />}
       <section>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {stats.map((s) => (
-            <StatCard key={s.label} icon={s.icon} label={s.label} value={s.value} decor={s.decor} />
-          ))}
-        </div>
-      </section>
-
-      {isStaff(user?.role) && <ChatAlerts />}
-
-      {/* Personal notes + (for regular/temp users) their request history */}
-      <div className={`grid gap-5 ${staff ? '' : 'lg:grid-cols-2'}`}>
-        <NotesTile />
-        {!staff && <MyRequests />}
-      </div>
-
-      {isAdmin && <AdminAnalytics />}
-
-      <section>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-semibold tracking-tight">
-            {staff ? t('dash.allApps') : t('dash.yourApps')}
+            {staff ? t('portal.allTools') : t('nav.dashboard')}
             <span className="ml-2 text-sm font-normal text-sand-400">{apps.length}</span>
           </h2>
           {isAdmin && (
-            <button type="button" className="btn-primary" onClick={() => setImportOpen(true)}>
-              <PlusIcon className="h-5 w-5" />
-              <span className="hidden sm:inline">{t('dash.importApp')}</span>
-              <span className="sm:hidden">{t('dash.import')}</span>
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn-secondary" onClick={() => setCreateMode('link')}>
+                <ExternalIcon className="h-4 w-4" />
+                {t('link.add')}
+              </button>
+              <button type="button" className="btn-primary" onClick={() => setCreateMode('file')}>
+                <PlusIcon className="h-5 w-5" />
+                {t('portal.import')}
+              </button>
+            </div>
           )}
         </div>
 
@@ -267,16 +260,6 @@ export function DashboardPage() {
             <p className="mt-1 max-w-sm text-sm text-sand-500 dark:text-sand-400">
               {staff ? t('dash.noAppsAdmin') : t('dash.noAppsUser')}
             </p>
-            {isAdmin && (
-              <button
-                type="button"
-                className="btn-primary mt-6"
-                onClick={() => setImportOpen(true)}
-              >
-                <PlusIcon className="h-5 w-5" />
-                {t('dash.importApp')}
-              </button>
-            )}
           </div>
         ) : visible.length === 0 ? (
           <p className="card px-4 py-12 text-center text-sm text-sand-500 dark:text-sand-400">
@@ -296,7 +279,27 @@ export function DashboardPage() {
         )}
       </section>
 
-      <ImportModal open={importOpen} onClose={() => setImportOpen(false)} onImported={onImported} />
+      <section>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {stats.map((s) => (
+            <StatCard key={s.label} icon={s.icon} label={s.label} value={s.value} decor={s.decor} />
+          ))}
+        </div>
+      </section>
+
+      {isStaff(user?.role) && <ChatAlerts />}
+
+      {/* Personal notes + (for regular/temp users) their request history */}
+      <div className={`grid gap-5 ${staff ? '' : 'lg:grid-cols-2'}`}>
+        <NotesTile />
+        {!staff && <MyRequests />}
+      </div>
+
+      {isAdmin && <AdminAnalytics />}
+
+      {createMode && (
+        <ImportModal open mode={createMode} canPreview={canPreview} onClose={() => setCreateMode(null)} onImported={onImported} />
+      )}
       <ConfirmDialog
         open={toDelete !== null}
         title={t('dash.deleteTitle')}

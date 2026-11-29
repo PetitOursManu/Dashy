@@ -13,6 +13,7 @@ import { FullPageSpinner } from './components/Spinner';
 import { NoirBackground } from './components/NoirBackground';
 import { LoginPage, safeNext } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { GroupsPage } from './pages/GroupsPage';
 import { AppEditPage } from './pages/AppEditPage';
 import { DbExplorerPage } from './pages/DbExplorerPage';
 import { DatabasePage } from './pages/DatabasePage';
@@ -106,6 +107,7 @@ export default function App() {
                     <Route path="/requests" element={<RequestsPage />} />
                   </Route>
                   <Route element={<AdminRoute />}>
+                    <Route path="/groups" element={<GroupsPage />} />
                     <Route path="/apps/:id/edit" element={<AppEditPage />} />
                     <Route path="/apps/:id/database" element={<DbExplorerPage />} />
                     <Route path="/database" element={<DatabasePage />} />

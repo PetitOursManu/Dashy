@@ -33,6 +33,7 @@ export interface User {
 }
 
 export interface HostedApp {
+  isExternalLink?: boolean;
   id: string;
   name: string;
   description: string;

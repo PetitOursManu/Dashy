@@ -1,5 +1,6 @@
 import { HostedApp } from '../models/HostedApp.js';
 import type { UserDoc } from '../models/User.js';
+import { accessibleAppsFilter } from './access.js';
 
 const LANGUAGE_NAMES: Record<string, string> = {
   en: 'English',
@@ -55,7 +56,7 @@ export async function buildSystemPrompt(user: UserDoc): Promise<string> {
   const isAdmin = user.role === 'admin';
 
   // Apps this user can actually open.
-  const query = isAdmin ? {} : { _id: { $in: user.allowedApps } };
+  const query = await accessibleAppsFilter(user);
   const apps = await HostedApp.find(query).select('name description category slug').sort({ name: 1 });
 
   const appLines =
