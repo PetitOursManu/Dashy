@@ -4,7 +4,9 @@ import { ApiError } from '../api/client';
 import { useI18n } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { useFormat } from '../hooks/useFormat';
-import type { ProjectRequest, ProjectRequestStatus } from '../types';
+import type { HostedApp, ProjectRequest, ProjectRequestStatus } from '../types';
+import { appsApi } from '../api/apps';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Avatar } from '../components/Avatar';
 import { Spinner, Loader } from '../components/Spinner';
 import { SendIcon } from '../components/Icons';
@@ -33,6 +35,19 @@ export function RequestsPage() {
   const [replyText, setReplyText] = useState('');
   const [replyBusy, setReplyBusy] = useState(false);
   const [relayed, setRelayed] = useState<Set<string>>(new Set());
+  const [tools, setTools] = useState<HostedApp[]>([]);
+  const [search] = useSearchParams();
+  const filterTool = search.get('toolId');
+  const [delivery, setDelivery] = useState<{ requestId: string; toolId: string } | null>(null);
+  const [delivering, setDelivering] = useState(false);
+
+  useEffect(() => {
+    if (user?.role !== 'admin') return;
+    let active = true;
+    appsApi.list().then(({ apps }) => { if (active) setTools(apps); })
+      .catch((err: Error) => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, [user?.role]);
 
   const relay = async (id: string) => {
     try {
@@ -46,14 +61,15 @@ export function RequestsPage() {
   const load = useCallback(async (f: Filter) => {
     setLoading(true);
     try {
-      const { requests } = await requestsApi.adminList(f);
+      setError(null);
+      const { requests } = await requestsApi.adminList(f, filterTool);
       setRequests(requests);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not load requests.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [filterTool]);
 
   useEffect(() => {
     void load(filter);
@@ -62,11 +78,26 @@ export function RequestsPage() {
   const update = (updated: ProjectRequest) =>
     setRequests((prev) => {
       // Drop it if it no longer matches the active filter.
-      if (filter !== 'all' && updated.status !== filter) {
+      if (filter !== 'all' && (filter === 'archived' ? !updated.archived : updated.status !== filter)) {
         return prev.filter((r) => r.id !== updated.id);
       }
       return prev.map((r) => (r.id === updated.id ? updated : r));
     });
+
+  async function deliver() {
+    if (!delivery?.toolId) return;
+    setDelivering(true);
+    setError(null);
+    try {
+      const { request } = await requestsApi.deliver(delivery.requestId, delivery.toolId);
+      update(request);
+      setDelivery(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('req.error'));
+    } finally {
+      setDelivering(false);
+    }
+  }
 
   const statusLabel = (s: ProjectRequestStatus) =>
     s === 'resolved'
@@ -141,6 +172,12 @@ export function RequestsPage() {
           {error}
         </p>
       )}
+      {filterTool && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
+          <span>{tools.find((tool) => tool.id === filterTool)?.name ?? t('tools.manage')}</span>
+          <Link to="/requests" className="btn-secondary">{t('requests.filterAll')}</Link>
+        </div>
+      )}
 
       {loading ? (
         <div className="flex justify-center py-20">
@@ -160,7 +197,7 @@ export function RequestsPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{r.userEmail}</span>
                     <span className="rounded-full bg-ember-500/15 px-2 py-0.5 text-xs font-medium text-ember-600 dark:text-ember-300">
-                      {r.kind === 'file' ? t('req.kindFile') : t('req.kindIdea')}
+                      {t(r.purpose === 'access' ? 'tools.requestAccess' : r.purpose === 'tool' ? 'tools.requestNew' : r.kind === 'file' ? 'req.kindFile' : 'req.kindIdea')}
                     </span>
                     <span
                       className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[r.status]}`}
@@ -170,6 +207,34 @@ export function RequestsPage() {
                     <span className="text-xs text-sand-400">{relativeTime(r.createdAt)}</span>
                   </div>
                   <p className="mt-2 whitespace-pre-wrap text-sm">{r.message}</p>
+                  {user?.role === 'admin' && r.status === 'resolved' && r.toolId && tools.some((tool) => tool.id === r.toolId) && (
+                    <Link to={`/apps/${r.toolId}/edit`} className="mt-2 inline-block text-sm text-ember-600 hover:underline">
+                      {tools.find((tool) => tool.id === r.toolId)?.name}
+                    </Link>
+                  )}
+                  {user?.role === 'admin' && !r.archived && r.status === 'pending' && tools.length > 0 && (
+                    delivery?.requestId === r.id ? (
+                      <div className="mt-3 flex flex-wrap items-end gap-2">
+                        <label className="min-w-0 max-w-full">
+                          <span className="label">{t('tools.choose')}</span>
+                          <select className="input" value={delivery.toolId} disabled={delivering}
+                            onChange={(e) => setDelivery({ requestId: r.id, toolId: e.target.value })}>
+                            <option value="">{t('tools.choose')}</option>
+                            {tools.map((tool) => <option key={tool.id} value={tool.id}>{tool.name}</option>)}
+                          </select>
+                        </label>
+                        <button type="button" className="btn-primary" disabled={delivering || !delivery.toolId} onClick={() => void deliver()}>
+                          {t('tools.grant')}
+                        </button>
+                        <button type="button" className="btn-ghost" disabled={delivering} onClick={() => setDelivery(null)}>{t('common.cancel')}</button>
+                      </div>
+                    ) : (
+                      <button type="button" className="btn-secondary mt-3" disabled={delivering}
+                        onClick={() => setDelivery({ requestId: r.id, toolId: r.toolId ?? '' })}>
+                        {t(r.purpose === 'access' ? 'tools.grant' : 'tools.deliver')}
+                      </button>
+                    )
+                  )}
 
                   {/* Reply box */}
                   {replyingId === r.id ? (

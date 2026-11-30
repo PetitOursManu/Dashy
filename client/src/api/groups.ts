@@ -14,4 +14,6 @@ export const groupsApi = {
     ? http.put<{ group: ToolGroup }>(`/api/groups/${id}`, data)
     : http.post<{ group: ToolGroup }>('/api/groups', data),
   remove: (id: string) => http.del<{ ok: true }>(`/api/groups/${id}`),
+  setToolAccess: (id: string, appId: string, enabled: boolean) =>
+    http.put<{ ok: true }>(`/api/groups/${id}/tools/${appId}`, { enabled }),
 };

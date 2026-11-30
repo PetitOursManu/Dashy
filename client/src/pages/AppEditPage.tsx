@@ -7,6 +7,7 @@ import { useFormat } from '../hooks/useFormat';
 import type { HostedApp } from '../types';
 import { Spinner, FullPageSpinner } from '../components/Spinner';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ToolAccessSection } from '../components/ToolAccessSection';
 import { ClockIcon, ExternalIcon, ShareIcon, TrashIcon, UploadIcon } from '../components/Icons';
 
 function ShareSection({
@@ -470,6 +471,15 @@ export function AppEditPage() {
           </button>
         </div>
       </form>
+
+      <ToolAccessSection key={app.id} appId={app.id} />
+
+      {!app.isExternalLink && (
+        <section className="card mt-6 flex items-center justify-between gap-3 p-6">
+          <h2 className="font-semibold">{t('nav.database')}</h2>
+          <Link to={`/apps/${app.id}/database`} className="btn-secondary">{t('db.title')}</Link>
+        </section>
+      )}
 
       {!app.isExternalLink && (
         <>

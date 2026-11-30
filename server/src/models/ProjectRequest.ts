@@ -13,7 +13,9 @@ export interface IProjectRequest {
   user: Types.ObjectId;
   userEmail: string;
   kind: RequestKind;
+  purpose?: 'tool' | 'access';
   message: string;
+  toolId?: Types.ObjectId | null;
   status: RequestStatus;
   // Hidden from the admin views once archived (the requester still keeps it).
   archived: boolean;
@@ -26,6 +28,8 @@ const projectRequestSchema = new Schema<IProjectRequest>(
     user: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     userEmail: { type: String, required: true },
     kind: { type: String, enum: ['idea', 'file'], default: 'idea' },
+    purpose: { type: String, enum: ['tool', 'access'] },
+    toolId: { type: Schema.Types.ObjectId, ref: 'HostedApp', default: null },
     message: { type: String, required: true, trim: true, maxlength: 2000 },
     status: {
       type: String,

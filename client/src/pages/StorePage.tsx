@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { storeApi } from '../api/store';
 import { ApiError } from '../api/client';
 import { useI18n } from '../context/LanguageContext';
@@ -269,6 +270,11 @@ export function StorePage() {
                     {i.servingMode ? ` · ${i.servingMode}` : ''}
                     {i.deployDriver ? ` · ${i.deployDriver}` : ''} · {i.sourceName}
                   </p>
+                  {i.hostedApp && (
+                    <Link to={`/apps/${i.hostedApp}/edit`} className="mt-1 inline-block text-sm text-ember-600 hover:underline">
+                      {t('tools.manage')}
+                    </Link>
+                  )}
                 </div>
                 <div className="flex shrink-0 gap-1">
                   {i.type === 'static' && i.updateAvailable && (

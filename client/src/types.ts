@@ -28,6 +28,7 @@ export interface User {
   disabled?: boolean;
   /** App ids a regular user may open (present in admin user listings). */
   allowedApps?: string[];
+  toolGroups?: { id: string; name: string; apps: string[] }[];
   createdAt: string;
   updatedAt: string;
 }
@@ -151,6 +152,8 @@ export type ProjectRequestKind = 'idea' | 'file';
 export type ProjectRequestStatus = 'pending' | 'resolved' | 'dismissed';
 
 export interface ProjectRequest {
+  purpose?: 'tool' | 'access';
+  toolId?: string | null;
   id: string;
   user: string;
   userEmail: string;
@@ -238,6 +241,7 @@ export interface ManifestInput {
 }
 
 export interface StoreInstalled {
+  hostedApp?: string | null;
   id: string;
   manifestId: string;
   name: string;

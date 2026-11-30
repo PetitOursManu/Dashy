@@ -5,12 +5,14 @@ import { usersApi } from '../api/users';
 import { notificationsApi } from '../api/notifications';
 import { ApiError } from '../api/client';
 import { useI18n } from '../context/LanguageContext';
-import type { User, UserHistory } from '../types';
+import { isStaff, type HostedApp, type User, type UserHistory } from '../types';
+import { toolAccess } from '../utils/toolAccess';
 import { ChartIcon, ShieldIcon, SparkleIcon } from './Icons';
 
 interface Props {
   open: boolean;
   user: User | null;
+  apps: HostedApp[];
   onClose: () => void;
 }
 
@@ -21,7 +23,7 @@ const TIMEOUT_OPTIONS: { minutes: number; key: string }[] = [
   { minutes: 10080, key: 'userdetail.to7d' },
 ];
 
-export function UserDetailModal({ open, user, onClose }: Props) {
+export function UserDetailModal({ open, user, apps, onClose }: Props) {
   const { t } = useI18n();
   const [history, setHistory] = useState<UserHistory | null>(null);
   const [loading, setLoading] = useState(false);
@@ -103,6 +105,28 @@ export function UserDetailModal({ open, user, onClose }: Props) {
               {t('userdetail.botAlerts', { n: history.botAlertCount })}
             </span>
           </div>
+
+          {user && (
+            <section>
+              <h3 className="text-sm font-semibold">{t('tools.access')}</h3>
+              {(user.toolGroups?.length ?? 0) > 0 && (
+                <p className="mt-1 text-xs text-sand-500">{t('tools.inherited', { names: user.toolGroups!.map((group) => group.name).join(', ') })}</p>
+              )}
+              <ul className="mt-2 max-h-48 space-y-2 overflow-auto text-sm">
+                {toolAccess(user, apps).map(({ app, direct, inherited }) => (
+                  <li key={app.id} className="flex flex-wrap justify-between gap-2">
+                    <span>{app.name}</span>
+                    <span className="text-xs text-sand-500">
+                      {isStaff(user.role) ? t(`role.${user.role}`) : [
+                        direct ? t('tools.direct') : '',
+                        inherited.length ? t('tools.inherited', { names: inherited.join(', ') }) : '',
+                      ].filter(Boolean).join(' · ')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {/* Most-used apps */}
           <section>

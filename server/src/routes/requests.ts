@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { requireAuth, requireStaff } from '../middleware/auth.js';
+import { requireAdmin, requireAuth, requireStaff } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import * as requests from '../controllers/requestsController.js';
 
@@ -14,6 +14,7 @@ router.post('/', validateBody(requests.createRequestSchema), asyncHandler(reques
 
 // --- Staff (admin + semi-admin): review + resolve requests ---
 router.get('/admin', requireStaff, asyncHandler(requests.listAdminRequests));
+router.put('/:id/delivery', requireAdmin, validateBody(requests.deliverRequestSchema), asyncHandler(requests.deliverRequest));
 router.post(
   '/:id/status',
   requireStaff,

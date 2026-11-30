@@ -6,11 +6,45 @@ import { Notification } from '../models/Notification.js';
 import { User } from '../models/User.js';
 import { ApiError } from '../middleware/error.js';
 import { emailOf } from '../services/activity.js';
+import { setDirectAccess } from '../services/access.js';
+import { HostedApp } from '../models/HostedApp.js';
 
 export const createRequestSchema = z.object({
   kind: z.enum(['idea', 'file']).default('idea'),
-  message: z.string().min(1).max(2000),
+  purpose: z.enum(['tool', 'access']).optional(),
+  message: z.string().trim().min(1).max(2000),
 });
+
+export const deliverRequestSchema = z.object({ toolId: z.string().refine(mongoose.isObjectIdOrHexString) });
+
+export async function deliverRequest(req: Request, res: Response): Promise<void> {
+  const { id } = req.params;
+  const { toolId } = req.body as z.infer<typeof deliverRequestSchema>;
+  if (!mongoose.isObjectIdOrHexString(id) || !(await HostedApp.exists({ _id: toolId }))) {
+    throw new ApiError(404, 'Request or tool not found');
+  }
+  const current = await ProjectRequest.findById(id);
+  if (!current) throw new ApiError(404, 'Request not found');
+  if (current.status === 'resolved' && current.toolId?.equals(toolId)) {
+    res.json({ request: current.toJSON() });
+    return;
+  }
+  const pending = { _id: id, status: 'pending', archived: { $ne: true } };
+  // Pin a pending delivery to one tool so concurrent approvals cannot grant different tools.
+  const request = await ProjectRequest.findOneAndUpdate(
+    { ...pending, toolId: { $in: [null, toolId] } },
+    { $set: { toolId } },
+    { new: true },
+  );
+  if (!request) throw new ApiError(409, 'This request is closed or already linked to another tool');
+  await setDirectAccess(request.user, toolId, true);
+  const resolved = await ProjectRequest.findOneAndUpdate(
+    { ...pending, toolId },
+    { $set: { status: 'resolved' } },
+    { new: true },
+  );
+  res.json({ request: (resolved ?? await ProjectRequest.findById(id) ?? request).toJSON() });
+}
 
 export const requestStatusSchema = z.object({
   status: z.enum(['pending', 'resolved', 'dismissed']),
@@ -28,7 +62,7 @@ export const archiveRequestSchema = z.object({
 
 /** User: send a project request (idea or file suggestion) to the admins. */
 export async function createRequest(req: Request, res: Response): Promise<void> {
-  const { kind, message } = req.body as z.infer<typeof createRequestSchema>;
+  const { kind, message, purpose } = req.body as z.infer<typeof createRequestSchema>;
   const user = await User.findById(req.user!.sub).select('email');
   if (!user) throw new ApiError(404, 'User not found');
 
@@ -36,6 +70,7 @@ export async function createRequest(req: Request, res: Response): Promise<void> 
     user: user._id,
     userEmail: user.email,
     kind,
+    purpose,
     message,
   });
   res.status(201).json({ request: request.toJSON() });
@@ -58,6 +93,10 @@ export async function listMyRequests(req: Request, res: Response): Promise<void>
  */
 export async function listAdminRequests(req: Request, res: Response): Promise<void> {
   const status = String(req.query.status ?? '');
+  const toolId = req.query.toolId;
+  if (toolId !== undefined && !mongoose.isObjectIdOrHexString(toolId)) {
+    throw new ApiError(400, 'Invalid tool id');
+  }
 
   // The "archived" filter shows archived requests; every other filter shows
   // only non-archived ones.
@@ -72,6 +111,7 @@ export async function listAdminRequests(req: Request, res: Response): Promise<vo
     filter = { status: { $ne: 'dismissed' }, archived: { $ne: true } };
   }
 
+  if (toolId !== undefined) filter.toolId = toolId;
   const requests = await ProjectRequest.find(filter).sort({ createdAt: -1 }).limit(100);
   res.json({ requests: requests.map((r) => r.toJSON()) });
 }

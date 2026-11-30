@@ -10,6 +10,7 @@ import { ChatAlert } from '../models/ChatAlert.js';
 import { Notification } from '../models/Notification.js';
 import { ApiError } from '../middleware/error.js';
 import { logActivity, emailOf } from '../services/activity.js';
+import { setDirectAccess } from '../services/access.js';
 
 // ----------------------------- validation schemas -----------------------------
 
@@ -82,7 +83,28 @@ export async function listUsers(req: Request, res: Response): Promise<void> {
   // A semi-admin only sees the accounts they may manage (regular + temporary).
   const filter = req.user!.role === 'admin' ? {} : { role: { $in: ['user', 'temp'] } };
   const users = await User.find(filter).sort({ createdAt: 1 });
-  res.json({ users: users.map((u) => u.toJSON()) });
+  const groups = await ToolGroup.find({ members: { $in: users.filter((u) => !u.kosmySub).map((u) => u._id) } });
+  const groupsByMember = new Map<string, { id: string; name: string; apps: string[] }[]>();
+  for (const group of groups) {
+    const membership = { id: String(group._id), name: group.name, apps: group.apps.map(String) };
+    for (const member of group.members) {
+      const key = String(member);
+      const memberships = groupsByMember.get(key) ?? [];
+      memberships.push(membership);
+      groupsByMember.set(key, memberships);
+    }
+  }
+  res.json({ users: users.map((u) => ({
+    ...u.toJSON(),
+    toolGroups: u.kosmySub ? [] : groupsByMember.get(u.id) ?? [],
+  })) });
+}
+
+export const directAccessSchema = z.object({ enabled: z.boolean() });
+
+export async function updateDirectAccess(req: Request, res: Response): Promise<void> {
+  await setDirectAccess(req.params.id, req.params.appId, req.body.enabled);
+  res.json({ ok: true });
 }
 
 export async function createUser(req: Request, res: Response): Promise<void> {

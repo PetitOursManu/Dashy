@@ -908,6 +908,7 @@ interface RequestJson {
   id: string;
   userEmail: string;
   kind: 'idea' | 'file';
+  purpose?: 'tool' | 'access';
   message: string;
   status: 'pending' | 'resolved' | 'dismissed';
   archived?: boolean;
@@ -949,7 +950,7 @@ const requestsSection: SectionDef = {
       id: r.id,
       cells: {
         from: r.userEmail,
-        kind: t(lang, `requests.kind.${r.kind}`),
+        kind: t(lang, `requests.kind.${r.purpose ?? r.kind}`),
         message: r.message,
         status: { text: t(lang, `requests.status.${r.status}`), tone: statusTone[r.status] },
         date: fmtDate(lang, r.createdAt),

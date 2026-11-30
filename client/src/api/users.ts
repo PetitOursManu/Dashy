@@ -24,6 +24,8 @@ export const usersApi = {
   update: (id: string, payload: UpdateUserPayload) =>
     http.patch<{ user: User }>(`/api/users/${id}`, payload),
   remove: (id: string) => http.del<{ ok: true }>(`/api/users/${id}`),
+  setToolAccess: (id: string, appId: string, enabled: boolean) =>
+    http.put<{ ok: true }>(`/api/users/${id}/tools/${appId}`, { enabled }),
   history: (id: string) => http.get<UserHistory>(`/api/users/${id}/history`),
   setChatTimeout: (id: string, minutes: number | null) =>
     http.post<{ chatTimeoutUntil: string | null }>(`/api/users/${id}/chat-timeout`, { minutes }),

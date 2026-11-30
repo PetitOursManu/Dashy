@@ -8,7 +8,7 @@ import { FullPageSpinner } from '../components/Spinner';
 import { AppDatabasePanel } from '../components/database/AppDatabasePanel';
 import { DatabaseIcon } from '../components/Icons';
 
-/** Per-app DB Explorer page, reached from the 🗄️ action on an app card. */
+/** Database explorer for an individual tool. */
 export function DbExplorerPage() {
   const { id } = useParams<{ id: string }>();
   const { t } = useI18n();
@@ -45,8 +45,8 @@ export function DbExplorerPage() {
   return (
     <div className="mx-auto max-w-5xl">
       <div className="mb-6">
-        <Link to="/" className="text-sm font-medium text-ember-500 hover:underline">
-          ← {t('edit.back')}
+        <Link to={`/apps/${id}/edit`} className="text-sm font-medium text-ember-500 hover:underline">
+          ← {t('tools.manage')}
         </Link>
         <h1 className="mt-2 flex items-center gap-2 text-xl font-semibold">
           <DatabaseIcon className="h-6 w-6 text-ember-500" />

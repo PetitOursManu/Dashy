@@ -4,6 +4,22 @@ import { ApiError } from '../middleware/error.js';
 import type { JwtPayload } from '../utils/jwt.js';
 import { ToolGroup } from '../models/ToolGroup.js';
 import type { IUser } from '../models/User.js';
+import { HostedApp } from '../models/HostedApp.js';
+import { isObjectIdOrHexString } from 'mongoose';
+
+export async function setDirectAccess(userId: Types.ObjectId | string, appId: string, enabled: boolean) {
+  if (!isObjectIdOrHexString(userId) || !isObjectIdOrHexString(appId) || !(await HostedApp.exists({ _id: appId }))) {
+    throw new ApiError(404, 'User or tool not found');
+  }
+  const filter = enabled
+    ? { _id: userId, role: { $in: ['user', 'temp'] }, disabled: { $ne: true },
+        $or: [{ role: 'user' }, { expiresAt: { $gt: new Date() } }] }
+    : { _id: userId };
+  const result = await User.updateOne(filter, enabled
+    ? { $addToSet: { allowedApps: appId } }
+    : { $pull: { allowedApps: appId } });
+  if (!result.matchedCount) throw new ApiError(409, 'This account cannot receive a direct grant');
+}
 
 type AppAccessUser = Pick<IUser, 'allowedApps' | 'role' | 'kosmySub'> & { _id: Types.ObjectId };
 

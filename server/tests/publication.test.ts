@@ -172,6 +172,35 @@ test('prepare and publish a private ZIP on an isolated origin, preserving the po
   const memberLogin = await json('/api/auth/login', member);
   const memberCookie = memberLogin.headers.getSetCookie()[0].split(';')[0];
   assert.equal((await json('/api/groups', groupData, memberCookie)).status, 403);
+  const memberDirectRoute = `/api/users/${user.id}/tools/${app.id}`;
+  const groupToolRoute = `/api/groups/${group.id}/tools/${app.id}`;
+  assert.equal((await json(memberDirectRoute, { enabled: true }, memberCookie, 'PUT')).status, 403);
+  assert.equal((await json(groupToolRoute, { enabled: false }, adminCookie, 'PUT')).status, 200);
+  const requested = await json('/api/requests', { kind: 'idea', purpose: 'access', message: 'I need access to the publication.' }, memberCookie);
+  assert.equal(requested.status, 201);
+  const { request: accessRequest } = await requested.json();
+  assert.equal(accessRequest.kind, 'idea');
+  assert.equal(accessRequest.purpose, 'access');
+  const deliveryRoute = `/api/requests/${accessRequest.id}/delivery`;
+  assert.equal((await json(deliveryRoute, { toolId: app.id }, memberCookie, 'PUT')).status, 403);
+  const delivered = await json(deliveryRoute, { toolId: app.id }, adminCookie, 'PUT');
+  assert.equal(delivered.status, 200);
+  const { request: resolution } = await delivered.json();
+  assert.equal(resolution.toolId, app.id);
+  assert.equal(resolution.status, 'resolved');
+  const { apps: deliveredTools } = await fetch(base + '/api/apps', { headers: { Cookie: memberCookie } }).then((res) => res.json());
+  assert.equal(deliveredTools[0].id, app.id);
+  const { requests: toolRequests } = await fetch(base + `/api/requests/admin?status=all&toolId=${app.id}`, {
+    headers: { Cookie: adminCookie },
+  }).then((res) => res.json());
+  assert.equal(toolRequests[0].id, accessRequest.id);
+  assert.equal((await json(deliveryRoute, { toolId: app.id }, adminCookie, 'PUT')).status, 200);
+  assert.equal((await json(memberDirectRoute, { enabled: false }, adminCookie, 'PUT')).status, 200);
+  assert.equal((await json(groupToolRoute, { enabled: true }, adminCookie, 'PUT')).status, 200);
+  const { users } = await fetch(base + '/api/users', { headers: { Cookie: adminCookie } }).then((res) => res.json());
+  const memberView = users.find((account: { id: string }) => account.id === user.id);
+  assert.deepEqual(memberView.allowedApps, []);
+  assert.deepEqual(memberView.toolGroups, [{ id: group.id, name: group.name, apps: [app.id] }]);
   const memberList = () => fetch(base + '/api/apps', { headers: { Cookie: memberCookie } }).then((res) => res.json());
   assert.equal((await memberList()).apps[0].id, app.id);
   const mobileLogin = await json('/api/mobile/v1/auth/login', member);

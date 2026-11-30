@@ -13,6 +13,8 @@ import { UserDetailModal } from '../components/UserDetailModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { EditIcon, PlusIcon, TrashIcon } from '../components/Icons';
 import type { UserRole } from '../types';
+import { isStaff } from '../types';
+import { inactiveAccount, toolAccess } from '../utils/toolAccess';
 
 const ROLE_BADGE: Record<UserRole, string> = {
   admin: 'bg-ember-500/15 text-ember-600 dark:text-ember-300',
@@ -50,8 +52,6 @@ export function UsersPage() {
     })();
   }, []);
 
-  const appName = (id: string) => apps.find((a) => a.id === id)?.name ?? '(deleted)';
-
   const openCreate = () => {
     setFormMode('create');
     setEditing(null);
@@ -66,7 +66,7 @@ export function UsersPage() {
   const onSaved = (saved: User) => {
     setUsers((prev) => {
       const exists = prev.some((u) => u.id === saved.id);
-      return exists ? prev.map((u) => (u.id === saved.id ? saved : u)) : [...prev, saved];
+      return exists ? prev.map((u) => (u.id === saved.id ? { ...u, ...saved } : u)) : [...prev, saved];
     });
     setFormOpen(false);
   };
@@ -126,7 +126,9 @@ export function UsersPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-sand-100 dark:divide-sand-800">
-              {users.map((u) => (
+              {users.map((u) => {
+                const access = toolAccess(u, apps);
+                return (
                 <tr
                   key={u.id}
                   onClick={() => setDetailUser(u)}
@@ -193,14 +195,14 @@ export function UsersPage() {
                     )}
                   </td>
                   <td className="hidden px-4 py-3 text-sand-500 dark:text-sand-400 lg:table-cell">
-                    {u.role === 'admin' || u.role === 'subadmin'
+                    {!inactiveAccount(u) && isStaff(u.role)
                       ? t('users.allApps')
-                      : (u.allowedApps?.length ?? 0) === 0
-                        ? '—'
-                        : (u.allowedApps ?? [])
-                            .map(appName)
+                      : access.length === 0
+                        ? t('tools.none')
+                        : access
                             .slice(0, 3)
-                            .join(', ') + ((u.allowedApps?.length ?? 0) > 3 ? '…' : '')}
+                            .map(({ app }) => app.name)
+                            .join(', ') + (access.length > 3 ? '…' : '')}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-1">
@@ -230,7 +232,8 @@ export function UsersPage() {
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -247,6 +250,7 @@ export function UsersPage() {
       <UserDetailModal
         open={detailUser !== null}
         user={detailUser}
+        apps={apps}
         onClose={() => setDetailUser(null)}
       />
       <ConfirmDialog

@@ -50,6 +50,17 @@ router.put('/:id', validateBody(schema), asyncHandler(async (req, res) => {
   if (!group) throw new ApiError(404, 'Group not found');
   res.json({ group: serialize(group) });
 }));
+router.put('/:id/tools/:appId', validateBody(z.object({ enabled: z.boolean() })), asyncHandler(async (req, res) => {
+  const { id, appId } = req.params;
+  if (!isObjectIdOrHexString(id) || !isObjectIdOrHexString(appId) || !(await HostedApp.exists({ _id: appId }))) {
+    throw new ApiError(404, 'Group or tool not found');
+  }
+  const result = await ToolGroup.updateOne({ _id: id }, req.body.enabled
+    ? { $addToSet: { apps: appId } }
+    : { $pull: { apps: appId } });
+  if (!result.matchedCount) throw new ApiError(404, 'Group not found');
+  res.json({ ok: true });
+}));
 router.delete('/:id', asyncHandler(async (req, res) => {
   if (!isObjectIdOrHexString(req.params.id)) throw new ApiError(404, 'Group not found');
   if (!(await ToolGroup.deleteOne({ _id: req.params.id })).deletedCount) {

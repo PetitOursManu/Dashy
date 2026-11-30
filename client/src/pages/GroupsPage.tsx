@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { appsApi } from '../api/apps';
 import { usersApi } from '../api/users';
 import { groupsApi, type ToolGroup, type ToolGroupData } from '../api/groups';
@@ -123,6 +124,11 @@ export function GroupsPage() {
                   apps: apps.filter(({ id }) => group.apps.includes(id)).length,
                 })}
               </p>
+              <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm">
+                {apps.filter(({ id }) => group.apps.includes(id)).map(({ id, label }) => (
+                  <li key={id}><Link to={`/apps/${id}/edit`} className="text-ember-600 hover:underline">{label}</Link></li>
+                ))}
+              </ul>
             </div>
             <div className="flex gap-2">
               <button type="button" className="btn-secondary" onClick={() => edit(group)}>{t('groups.edit')}</button>

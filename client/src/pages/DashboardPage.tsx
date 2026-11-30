@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { appsApi } from '../api/apps';
 import { usersApi } from '../api/users';
 import { ApiError } from '../api/client';
@@ -57,6 +58,7 @@ export function DashboardPage() {
   const staff = isStaff(user?.role);
 
   const [apps, setApps] = useState<HostedApp[]>([]);
+  const [lastAdded, setLastAdded] = useState<HostedApp | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -86,8 +88,23 @@ export function DashboardPage() {
     })();
   }, [isAdmin]);
 
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      void appsApi.list().then(({ apps }) => {
+        if (active) setApps(apps);
+      }).catch(() => {});
+    };
+    window.addEventListener('focus', refresh);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
+
   const onImported = (app: HostedApp) => {
     setApps((prev) => [app, ...prev]);
+    setLastAdded(app);
     setCreateMode(null);
     setSearch('');
     setCategory(null);
@@ -98,6 +115,7 @@ export function DashboardPage() {
     if (!toDelete) return;
     await appsApi.remove(toDelete.id);
     setApps((prev) => prev.filter((a) => a.id !== toDelete.id));
+    if (lastAdded?.id === toDelete.id) setLastAdded(null);
     setToDelete(null);
   };
 
@@ -207,6 +225,13 @@ export function DashboardPage() {
           )}
         </div>
 
+        {isAdmin && lastAdded && (
+          <div className="card mb-4 flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+            <span>{lastAdded.name}</span>
+            <Link to={`/apps/${lastAdded.id}/edit`} className="btn-secondary">{t('tools.access')}</Link>
+          </div>
+        )}
+
         {apps.length > 0 && (
           <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="relative w-full sm:max-w-xs">
@@ -292,7 +317,7 @@ export function DashboardPage() {
       {/* Personal notes + (for regular/temp users) their request history */}
       <div className={`grid gap-5 ${staff ? '' : 'lg:grid-cols-2'}`}>
         <NotesTile />
-        {!staff && <MyRequests />}
+        {!staff && <MyRequests apps={apps} />}
       </div>
 
       {isAdmin && <AdminAnalytics />}
