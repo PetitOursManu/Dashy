@@ -31,24 +31,29 @@ async function loadRemote(url: string): Promise<unknown> {
   return res.json();
 }
 
-/** Fetch + validate one source's manifests, caching the result. Never throws. */
+/** Fetch and validate manifests, preserving the previous cache on fetch errors. */
 async function refreshSource(src: StoreCatalogSourceDoc): Promise<void> {
+  let cachedApps: Manifest[] | undefined;
+  let lastError: string | null;
   try {
     const raw = src.type === 'local' ? await loadLocal(src.location) : await loadRemote(src.location);
     const { apps, rejected } = extractManifests(raw);
-    src.cachedApps = apps;
-    src.lastFetchedAt = new Date();
-    src.lastError = rejected.length ? `${rejected.length} manifest(s) rejected` : null;
+    cachedApps = apps;
+    lastError = rejected.length ? `${rejected.length} manifest(s) rejected` : null;
     if (rejected.length) {
       console.warn(`[store] source "${src.name}" rejected ${rejected.length}:`, rejected.join(' | '));
     }
-    await src.save();
   } catch (err) {
-    src.lastError = err instanceof Error ? err.message : 'fetch failed';
-    src.lastFetchedAt = new Date();
-    await src.save();
-    console.error(`[store] source "${src.name}" failed:`, src.lastError);
+    lastError = err instanceof Error ? err.message : 'fetch failed';
+    console.error(`[store] source "${src.name}" failed:`, lastError);
   }
+
+  // Several Store requests can refresh the same source. Keep the first write
+  // and avoid replacing a cache invalidated by an edit during the fetch.
+  await StoreCatalogSource.updateOne(
+    { _id: src._id, updatedAt: src.updatedAt },
+    { $set: { lastFetchedAt: new Date(), lastError, ...(cachedApps ? { cachedApps } : {}) } },
+  );
 }
 
 /** Refresh sources whose cache is stale (or all of them when `force`). */

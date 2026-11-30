@@ -49,17 +49,21 @@ export interface Driver {
 }
 
 // Manual is last (universal fallback); the others are capability-gated.
-const ALL: Driver[] = [dockerDriver, coolifyDriver, portainerDriver, manualDriver];
+const INSTALL_DRIVERS: Driver[] = [coolifyDriver, portainerDriver, manualDriver];
+
+export function getInstallDriver(id: string): Driver | null {
+  return INSTALL_DRIVERS.find((driver) => driver.id === id) ?? null;
+}
 
 /** The drivers usable right now, given the current Store config + host. */
 export async function availableDrivers(config: StoreConfigDoc): Promise<{ id: string; label: string }[]> {
   const out: { id: string; label: string }[] = [];
-  for (const d of ALL) {
+  for (const d of INSTALL_DRIVERS) {
     if (await d.isAvailable(config)) out.push({ id: d.id, label: d.label });
   }
   return out;
 }
 
 export function getDriver(id: string): Driver | null {
-  return ALL.find((d) => d.id === id) ?? null;
+  return id === dockerDriver.id ? dockerDriver : getInstallDriver(id);
 }

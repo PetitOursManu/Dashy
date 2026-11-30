@@ -1221,6 +1221,22 @@ test('store: deploy install persists compose/volumes; redeploy/restart guarded b
     deploy: { docker_compose: 'services:\n  web:\n    image: nginx\n', required_env: [], default_port: 8080 },
   });
 
+  const [catalog, installed] = await Promise.all([
+    api('GET', '/api/store/catalog'),
+    api('GET', '/api/store/installed'),
+  ]);
+  assert.equal(catalog.status, 200);
+  assert.equal(installed.status, 200);
+
+  const direct = await api('POST', '/api/store/install', {
+    source: 'Deploy Cat',
+    manifestId: 'deploy-app',
+    driver: 'docker',
+    finalUrl: 'https://deploy.example.com/',
+  });
+  assert.equal(direct.status, 400);
+  assert.match((await direct.json()).error, /cannot be used for new deployments/);
+
   const inst = await api('POST', '/api/store/install', {
     source: 'Deploy Cat',
     manifestId: 'deploy-app',
@@ -1305,11 +1321,23 @@ test('chat: admin can execute a proposed Store action; regular users cannot', as
   await api('DELETE', `/api/store/sources/${created!.id}`);
 });
 
-test('store config reports a Docker diagnostic for the admin', async () => {
-  const { docker } = await (await api('GET', '/api/store/config')).json();
+test('store config keeps legacy Docker diagnostics and omits Docker from new installs', async () => {
+  const { config, drivers, docker } = await (await api('PUT', '/api/store/config', {
+    dockerEnabled: true,
+    defaultDriver: 'docker',
+  })).json();
+  assert.equal(config.defaultDriver, '');
+  assert.equal(drivers.some((driver: { id: string }) => driver.id === 'docker'), false);
+  assert.equal(drivers.some((driver: { id: string }) => driver.id === 'manual'), true);
   assert.equal(typeof docker.inContainer, 'boolean');
   assert.equal(typeof docker.socketPresent, 'boolean');
   assert.equal(typeof docker.cliPresent, 'boolean');
+
+  const { getDriver, getInstallDriver } = await import('../src/store/drivers/index.js');
+  assert.equal(getInstallDriver('docker'), null);
+  assert.equal(typeof getDriver('docker')?.restart, 'function');
+  assert.equal(typeof getDriver('docker')?.redeploy, 'function');
+  assert.equal(typeof getDriver('docker')?.down, 'function');
 });
 
 test('store: compose-from-repo only accepts GitHub URLs', async () => {

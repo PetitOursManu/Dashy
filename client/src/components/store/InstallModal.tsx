@@ -1,8 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Modal } from '../Modal';
 import { Spinner } from '../Spinner';
-import { VolumesEditor } from './VolumesEditor';
-import { storeApi, type VolumeMount } from '../../api/store';
+import { storeApi } from '../../api/store';
 import { ApiError } from '../../api/client';
 import { useI18n } from '../../context/LanguageContext';
 import type { StoreCatalogApp, StoreConfig, StoreDriver } from '../../types';
@@ -36,8 +35,6 @@ export function InstallModal({ open, app, config, drivers, onClose, onInstalled 
   const [env, setEnv] = useState<Record<string, string>>({});
   const [finalUrl, setFinalUrl] = useState('');
   const [compose, setCompose] = useState('');
-  const [volumes, setVolumes] = useState<VolumeMount[]>([]);
-  const [serviceName, setServiceName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -48,11 +45,10 @@ export function InstallModal({ open, app, config, drivers, onClose, onInstalled 
   useEffect(() => {
     if (!open || !app) return;
     setServingMode('path');
-    setDriver(config?.defaultDriver || drivers[0]?.id || 'manual');
+    const preferred = drivers.find(({ id }) => id === config?.defaultDriver);
+    setDriver(preferred?.id ?? drivers[0]?.id ?? 'manual');
     setFinalUrl(app.type === 'deploy' ? defaultDeployUrl(app.deploy?.docker_compose ?? '') : '');
     setCompose(app.deploy?.docker_compose ?? '');
-    setVolumes(app.deploy?.volumes ?? []);
-    setServiceName('');
     setError(null);
     setMessage(null);
     setSuccess(false);
@@ -82,12 +78,6 @@ export function InstallModal({ open, app, config, drivers, onClose, onInstalled 
               env,
               finalUrl,
               compose,
-              ...(driver === 'docker'
-                ? {
-                    volumes: volumes.filter((v) => v.name.trim() && v.mountPath.trim()),
-                    serviceName: serviceName.trim(),
-                  }
-                : {}),
             }
           : {}),
       });
@@ -206,24 +196,6 @@ export function InstallModal({ open, app, config, drivers, onClose, onInstalled 
                 ))}
               </select>
             </div>
-
-            {driver === 'docker' && (
-              <>
-                <VolumesEditor volumes={volumes} onChange={setVolumes} />
-                <div className="w-56">
-                  <label className="label" htmlFor="store-service">
-                    {t('store.serviceName')}
-                  </label>
-                  <input
-                    id="store-service"
-                    className="input"
-                    value={serviceName}
-                    onChange={(e) => setServiceName(e.target.value)}
-                    placeholder={t('store.serviceNameHint')}
-                  />
-                </div>
-              </>
-            )}
 
             <div>
               <label className="label" htmlFor="store-url">

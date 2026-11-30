@@ -32,7 +32,7 @@ No SaaS, no paid services — everything runs on a single machine.
 - **Three install types** — **`tile`** (a card linking to a URL); **`static`** (a `.zip`/`.html` downloaded from a URL *or uploaded straight from your computer*, re-hosted by Dashy, with in-place content updates); and **`deploy`** (a `docker-compose` stack).
 - **Flexible deploy authoring** — paste the compose, give a **GitHub repo URL**, or just a **Docker Hub image** + port (Dashy generates the compose). Composes that **`build:` from source** work when authored from a GitHub repo (Docker fetches the source; Coolify builds from Git). Deploys support **persistent volumes**, editable env, and **Redeploy / Restart**.
 - **AI deploy advisor** — when the AI assistant is configured, one click has it read the compose (and the repo's README) to **propose persistent volumes** and **surface the env vars** as dedicated fields; you review and apply before installing.
-- **Runtime-detected drivers** — direct **Docker**, **Coolify**, **Portainer**, or a universal **manual** copy/paste. Tokens are encrypted backend-only; uninstalling stops/removes the container and tidies up.
+- **Runtime-detected drivers** — **Coolify**, **Portainer**, or a universal **manual** copy/paste for new installs. Existing direct Docker installs can still be managed. Tokens are encrypted backend-only; uninstalling stops/removes the container and tidies up.
 
 ### 🗄️ Database Explorer (admin)
 
@@ -472,8 +472,6 @@ isn't enough (Dashy only transports the compose file, not your code). Author the
 app from its **GitHub repo URL**: Dashy remembers the repo (manifest
 `deploy.repo`) and, at deploy time,
 
-- **Docker (direct)** — downloads the repo's source into the build context and
-  runs `docker compose up -d --build`, so `build:` resolves.
 - **Coolify** — deploys the **repo via Coolify's Git build** (build pack
   `dockercompose`) so Coolify clones and builds it itself.
 
@@ -487,7 +485,6 @@ Drivers are capability-detected — only the ones usable on your host are offere
 
 | Driver        | When it's available            | What it does                                   |
 | ------------- | ------------------------------ | ---------------------------------------------- |
-| **Docker**    | Docker socket reachable        | runs `docker compose up` for the stack         |
 | **Coolify**   | configured in Store settings   | `POST /api/applications/dockercompose`         |
 | **Portainer** | configured in Store settings   | `POST /api/stacks`                             |
 | **Manual**    | always                         | gives you the compose to run yourself          |
@@ -504,54 +501,12 @@ server-side with a `[deploy]` tag. The failure is returned as an HTTP-200
 front of Dashy (Coolify/Traefik) can't replace it with a generic 502 page and
 hide the reason. Check the Dashy container logs if the dialog is ever unclear.
 
-With the **direct Docker** driver, if a published host port in the compose is
-already in use, Dashy automatically remaps it to a free port, rewrites the
-compose, and points the app's tile at the port it actually got (a note says
-which). Note: a raw host port isn't reachable through a proxy like Cloudflare on
-a non-standard port — for a publicly-served web app, use the **Coolify** driver
-(which assigns a domain + reverse proxy), or put your own reverse proxy in front.
+#### Existing direct Docker stacks
 
-For the **direct Docker** driver, Dashy must reach the host's Docker engine: it
-runs `docker compose`, so it needs both the Docker **socket** and the **docker
-CLI** (the image already ships the CLI + compose plugin). It only ever talks to
-the **local** Docker engine of the host Dashy runs on (a Unix socket, not a
-network connection) — apps you deploy this way run on that same host.
-
-#### Enabling it when Dashy itself runs in a container
-
-If Dashy runs **inside a container** (the normal Docker / Coolify deployment) it
-**cannot see the host's Docker by default** — you must share the host's Docker
-socket into the container as a volume, mapping it to the **same path inside
-Dashy**:
-
-| Source (on the host)   | Destination (inside the Dashy container) |
-| ---------------------- | ---------------------------------------- |
-| `/var/run/docker.sock` | `/var/run/docker.sock`                   |
-
-- With **docker-compose**, it's already wired up: the provided
-  `docker-compose.yml` mounts `- /var/run/docker.sock:/var/run/docker.sock`.
-  Comment that line out to disable Docker deploys.
-- With **Coolify** (or any UI that asks for a volume / bind mount), add one with
-  **source** `/var/run/docker.sock` and **destination / mount path**
-  `/var/run/docker.sock`.
-
-Dashy's entrypoint then auto-joins the socket's group at startup (its GID differs
-per host — `0` on Docker Desktop, the `docker` group on a typical Linux host), so
-no manual permission tweak is needed.
-
-⚠️ Mounting the socket gives the container **near-root control of the host's
-Docker**, so enable it only on a trusted, single-admin host. *Settings → Store*
-shows a live diagnostic — whether Dashy is containerized and whether the socket
-and CLI are present — and warns you, with the exact line to add, when Docker
-deploys can't work. Docker deploys can declare **persistent named volumes** and
-be **redeployed** or **restarted** from the installed list. The install dialog
-prefills the resulting URL with the published host port from the compose.
-**Uninstalling** a deploy app stops and removes its container (named volumes are
-kept). For an app that came from a **managed catalogue**, uninstalling also
-removes it from that catalogue — and drops its Docker image (best-effort, skipped
-while the image is still in use) — so its name is free to reuse for a fresh
-install. (Apps from read-only `local`/`remote` catalogues stay in the catalogue
-after uninstall, so you can simply re-install them.)
+Restart, redeploy and uninstall are supported for existing direct Docker installs
+while Dashy can reach the original Docker engine. Keep the CLI and socket mount
+in instances that still manage those stacks. Instances using Coolify, Portainer,
+manual deployments or static hosting can run with the socket mount commented out.
 
 ---
 

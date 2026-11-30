@@ -1615,7 +1615,6 @@ interface StoreConfigJson {
     portainerUrl: string;
     hasPortainerKey: boolean;
     portainerEndpointId: string;
-    dockerEnabled: boolean;
     defaultDriver: string;
     wildcardEnabled: boolean;
     baseDomain: string;
@@ -1654,7 +1653,6 @@ const settingsSection: SectionDef = {
           action: 'save-deploy',
           submit: t(lang, 'common.save'),
           fields: [
-            { name: 'dockerEnabled', label: t(lang, 'settings.dockerEnabled'), type: 'checkbox', value: s.dockerEnabled },
             {
               name: 'defaultDriver',
               label: t(lang, 'settings.defaultDriver'),
@@ -1783,7 +1781,6 @@ const settingsSection: SectionDef = {
     switch (body.action) {
       case 'save-deploy':
         await saveStore({
-          dockerEnabled: bool(v, 'dockerEnabled'),
           defaultDriver: str(v, 'defaultDriver'),
           wildcardEnabled: bool(v, 'wildcardEnabled'),
           baseDomain: str(v, 'baseDomain'),

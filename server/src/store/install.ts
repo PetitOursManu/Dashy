@@ -18,7 +18,7 @@ import { slugify, withRandomSuffix } from '../utils/slug.js';
 import { safeExtractZip, findEntryFile } from '../utils/zip.js';
 import { fetchPublicUrl } from '../utils/urlGuard.js';
 import { STORE_APPS_DIR, STORE_DEPLOY_DIR, STORE_UPLOADS_DIR, TMP_DIR } from '../config/paths.js';
-import { getDriver } from './drivers/index.js';
+import { getDriver, getInstallDriver } from './drivers/index.js';
 import type { Manifest } from './manifest.js';
 
 const SAFE_SLUG = /^[a-z0-9][a-z0-9-]*$/;
@@ -246,8 +246,8 @@ export async function installDeploy(
 ): Promise<{ installed: StoreInstalledAppDoc; driverMessage: string }> {
   if (!manifest.deploy) throw new ApiError(422, 'Manifest has no deploy config');
 
-  const driver = getDriver(opts.driverId);
-  if (!driver) throw new ApiError(400, 'Unknown deploy driver');
+  const driver = getInstallDriver(opts.driverId);
+  if (!driver) throw new ApiError(400, 'This driver cannot be used for new deployments');
   if (!(await driver.isAvailable(opts.config))) {
     throw new ApiError(400, 'This deploy driver is not available');
   }

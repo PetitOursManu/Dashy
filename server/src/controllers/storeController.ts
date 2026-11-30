@@ -213,12 +213,8 @@ export async function updateCatalogApp(req: Request, res: Response): Promise<voi
 
 export async function deleteCatalogApp(req: Request, res: Response): Promise<void> {
   const source = await getManagedSource(req.params.id);
-  const removed = await removeApp(source, req.params.appId);
+  await removeApp(source, req.params.appId);
   await bumpSource(source.id);
-  // For a deploy app, also drop its Docker image(s) (best-effort, skips in-use).
-  if (removed?.type === 'deploy' && removed.deploy?.docker_compose) {
-    await removeComposeImages(removed.deploy.docker_compose);
-  }
   res.json({ ok: true });
 }
 
@@ -397,15 +393,13 @@ export async function updateInstalledContent(req: Request, res: Response): Promi
 
 export async function getConfig(_req: Request, res: Response): Promise<void> {
   const cfg = await getStoreConfig();
-  res.json({
-    config: cfg.toJSON(),
-    drivers: await availableDrivers(cfg),
-    docker: dockerDiagnostics(),
-  });
+  res.json(await updateConfigResponse(cfg));
 }
 
 export async function updateConfigResponse(cfg: Awaited<ReturnType<typeof getStoreConfig>>) {
-  return { config: cfg.toJSON(), drivers: await availableDrivers(cfg), docker: dockerDiagnostics() };
+  const drivers = await availableDrivers(cfg);
+  const defaultDriver = cfg.defaultDriver === 'docker' ? '' : cfg.defaultDriver;
+  return { config: { ...cfg.toJSON(), defaultDriver }, drivers, docker: dockerDiagnostics() };
 }
 
 export async function updateConfig(req: Request, res: Response): Promise<void> {
@@ -426,7 +420,7 @@ export async function updateConfig(req: Request, res: Response): Promise<void> {
   if (u.portainerEndpointId !== undefined) cfg.portainerEndpointId = u.portainerEndpointId;
 
   if (u.dockerEnabled !== undefined) cfg.dockerEnabled = u.dockerEnabled;
-  if (u.defaultDriver !== undefined) cfg.defaultDriver = u.defaultDriver;
+  if (u.defaultDriver !== undefined) cfg.defaultDriver = u.defaultDriver === 'docker' ? '' : u.defaultDriver;
   if (u.wildcardEnabled !== undefined) cfg.wildcardEnabled = u.wildcardEnabled;
   if (u.baseDomain !== undefined) cfg.baseDomain = u.baseDomain;
 
@@ -556,7 +550,7 @@ export async function uninstallApp(req: Request, res: Response): Promise<void> {
   if (source?.managed) {
     const removed = await removeApp(source, installed.manifestId).catch(() => null);
     await bumpSource(source.id);
-    if (removed?.type === 'deploy' && removed.deploy?.docker_compose) {
+    if (installed.deployDriver === 'docker' && removed?.type === 'deploy' && removed.deploy?.docker_compose) {
       await removeComposeImages(removed.deploy.docker_compose);
     }
   }
